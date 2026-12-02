@@ -8,8 +8,12 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.os.Build
+import dev.droidtop.shared.net.BoundedStreamCopy
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
+import java.security.DigestOutputStream
+import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -122,7 +126,7 @@ object AppUpdate {
                 if (!updateStillNeeded()) return@runCatching
                 val handing = context.getString(R.string.app_update_handing_to_installer)
                 post { onStatus(handing) }
-                commitSession(context, apk, attempt)
+                commitSession(context, apk, info.apkSha256, attempt)
                 post(onHandedOver)
             }.onFailure { error ->
                 android.util.Log.w(TAG, "App update failed", error)
@@ -163,7 +167,13 @@ object AppUpdate {
             "Invalid update digest"
         }
         val apk = File(directory, "enginehost-${info.versionCode}-$digest.apk")
-        if (apk.isFile && sha256(apk) == digest) return apk
+        if (apk.isFile && apk.length() in 1..MAX_APK_BYTES) {
+            try {
+                if (sha256(apk) == digest) return apk
+            } catch (error: IOException) {
+                android.util.Log.w(TAG, "Could not read the cached update; downloading it again", error)
+            }
+        }
         val temporary = File.createTempFile("enginehost-${info.versionCode}-", ".partial", directory)
         try {
             temporary.outputStream().buffered().use { output ->
@@ -183,7 +193,7 @@ object AppUpdate {
     /** Far more than any build of Enginehost, small enough to refuse a runaway download. */
     private const val MAX_APK_BYTES = 1024L * 1024 * 1024
 
-    private fun commitSession(context: Context, apk: File, attempt: String) {
+    private fun commitSession(context: Context, apk: File, publishedDigest: String, attempt: String) {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
@@ -198,9 +208,15 @@ object AppUpdate {
         var committed = false
         try {
             installer.openSession(sessionId).use { session ->
+                val length = apk.length()
+                require(length in 1..MAX_APK_BYTES) { "Invalid staged APK length" }
+                val digest = MessageDigest.getInstance("SHA-256")
                 apk.inputStream().use { input ->
-                    session.openWrite("enginehost.apk", 0, apk.length()).use { output ->
-                        input.copyTo(output)
+                    session.openWrite("enginehost.apk", 0, length).use { output ->
+                        BoundedStreamCopy.copy(input, DigestOutputStream(output, digest), MAX_APK_BYTES, length)
+                        require(digest.digest().hex().equals(publishedDigest, ignoreCase = true)) {
+                            "Staged APK does not match the published digest"
+                        }
                         session.fsync(output)
                     }
                 }

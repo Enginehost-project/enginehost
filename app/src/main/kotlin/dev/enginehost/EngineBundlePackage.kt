@@ -682,7 +682,7 @@ internal fun sha256(file: File): String {
     }
     return digest.digest().hex()
 }
-private fun ByteArray.hex(): String = joinToString("") { "%02X".format(it) }
+internal fun ByteArray.hex(): String = joinToString("") { "%02X".format(it) }
 
 private fun EngineCapability.toJson() = JSONObject()
     .put("id", id)
