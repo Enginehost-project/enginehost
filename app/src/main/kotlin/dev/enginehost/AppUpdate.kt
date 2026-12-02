@@ -125,17 +125,21 @@ object AppUpdate {
 
     private fun download(context: Context, info: Info): File {
         val directory = File(context.cacheDir, "app-updates").apply { mkdirs() }
-        val apk = File(directory, "enginehost-${info.versionCode}.apk")
-        if (apk.isFile && sha256(apk) == info.apkSha256) return apk
-        val temporary = File(directory, apk.name + ".partial")
+        val digest = info.apkSha256
+        require(digest.length == 64 && digest.all { it in '0'..'9' || it in 'a'..'f' }) {
+            "Invalid update digest"
+        }
+        val apk = File(directory, "enginehost-${info.versionCode}-$digest.apk")
+        if (apk.isFile && sha256(apk) == digest) return apk
+        val temporary = File.createTempFile("enginehost-${info.versionCode}-", ".partial", directory)
         try {
             temporary.outputStream().buffered().use { output ->
                 GithubClients.anonymous().download(info.apkUrl, output, MAX_APK_BYTES)
             }
             // The digest published next to the APK is the gate: bytes that do
             // not match it are discarded, whatever served them.
-            require(sha256(temporary) == info.apkSha256) { "Downloaded APK does not match the published digest" }
-            if (apk.exists()) apk.delete()
+            require(sha256(temporary) == digest) { "Downloaded APK does not match the published digest" }
+            // Replace atomically within the cache directory. Another installer may be opening the same verified APK.
             require(temporary.renameTo(apk)) { "Could not retain downloaded APK" }
             return apk
         } finally {
