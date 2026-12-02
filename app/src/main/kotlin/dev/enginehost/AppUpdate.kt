@@ -125,8 +125,8 @@ object AppUpdate {
 
     private fun download(context: Context, info: Info): File {
         val directory = File(context.cacheDir, "app-updates").apply { mkdirs() }
-        val digest = info.apkSha256
-        require(digest.length == 64 && digest.all { it in '0'..'9' || it in 'a'..'f' }) {
+        val digest = info.apkSha256.uppercase()
+        require(digest.length == 64 && digest.all { it in '0'..'9' || it in 'A'..'F' }) {
             "Invalid update digest"
         }
         val apk = File(directory, "enginehost-${info.versionCode}-$digest.apk")
