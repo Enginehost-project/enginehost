@@ -72,6 +72,7 @@ object AppUpdate {
     fun downloadAndInstall(
         activity: Activity,
         info: Info,
+        attempt: String,
         onStatus: (String) -> Unit,
         onError: (String) -> Unit,
         onHandedOver: () -> Unit,
@@ -88,7 +89,7 @@ object AppUpdate {
                 val apk = download(context, info)
                 val handing = context.getString(R.string.app_update_handing_to_installer)
                 post { onStatus(handing) }
-                commitSession(context, apk)
+                commitSession(context, apk, attempt)
                 post(onHandedOver)
             }.onFailure { error ->
                 android.util.Log.w(TAG, "App update failed", error)
@@ -101,26 +102,21 @@ object AppUpdate {
     private const val TAG = "enginehost-app-update"
 
     /** Screens waiting on an install session they handed over; see [sessionEnded]. */
-    private val sessionListeners = java.util.concurrent.CopyOnWriteArrayList<(String) -> Unit>()
+    internal const val EXTRA_UPDATE_ATTEMPT = "dev.enginehost.extra.APP_UPDATE_ATTEMPT"
+    private val sessionListeners = java.util.concurrent.ConcurrentHashMap<String, (String) -> Unit>()
 
-    fun addSessionEndListener(listener: (String) -> Unit) {
-        sessionListeners += listener
+    fun addSessionEndListener(attempt: String, listener: (String) -> Unit) {
+        sessionListeners[attempt] = listener
     }
 
-    fun removeSessionEndListener(listener: (String) -> Unit) {
-        sessionListeners -= listener
+    fun removeSessionEndListener(attempt: String) {
+        sessionListeners.remove(attempt)
     }
 
-    /**
-     * The installer ended a session without installing (failed, aborted, or
-     * its confirmation could not be shown): tells the screens waiting on it,
-     * on the main thread, and answers whether any was. Before this a failure
-     * was only a toast, and the screen kept waiting for its hand-over to end.
-     */
-    internal fun sessionEnded(message: String): Boolean {
-        val listeners = sessionListeners.toList()
-        listeners.forEach { it(message) }
-        return listeners.isNotEmpty()
+    internal fun sessionEnded(attempt: String?, message: String): Boolean {
+        val listener = attempt?.let(sessionListeners::remove) ?: return false
+        listener(message)
+        return true
     }
 
     private fun download(context: Context, info: Info): File {
@@ -150,7 +146,7 @@ object AppUpdate {
     /** Far more than any build of Enginehost, small enough to refuse a runaway download. */
     private const val MAX_APK_BYTES = 1024L * 1024 * 1024
 
-    private fun commitSession(context: Context, apk: File) {
+    private fun commitSession(context: Context, apk: File, attempt: String) {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
@@ -173,6 +169,7 @@ object AppUpdate {
                 }
                 val intent = Intent(context, AppUpdateStatusReceiver::class.java)
                     .setPackage(context.packageName)
+                    .putExtra(EXTRA_UPDATE_ATTEMPT, attempt)
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or
                     if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
                 session.commit(PendingIntent.getBroadcast(context, sessionId, intent, flags).intentSender)
@@ -195,8 +192,9 @@ object AppUpdate {
 class AppUpdateStatusReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val failed = context.getString(R.string.app_update_failed)
+        val attempt = intent.getStringExtra(AppUpdate.EXTRA_UPDATE_ATTEMPT)
         fun ended() {
-            if (!AppUpdate.sessionEnded(failed)) {
+            if (!AppUpdate.sessionEnded(attempt, failed)) {
                 android.widget.Toast.makeText(context, failed, android.widget.Toast.LENGTH_LONG).show()
             }
         }

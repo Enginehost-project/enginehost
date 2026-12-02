@@ -329,8 +329,8 @@ class EnginehostSettingsActivity : EnginehostActivity() {
         result.onSuccess { info ->
             if (info.versionCode > AppUpdate.installedVersionCode(this)) {
                 installButton.visibility = View.VISIBLE
-                installButton.isEnabled = sessionEnd == null
-                if (sessionEnd == null) installButton.text = getString(R.string.app_update_install, info.versionName)
+                installButton.isEnabled = sessionAttempt == null
+                if (sessionAttempt == null) installButton.text = getString(R.string.app_update_install, info.versionName)
                 installButton.setOnClickListener { startAppInstall(info) }
             } else {
                 installButton.visibility = View.GONE
@@ -342,23 +342,28 @@ class EnginehostSettingsActivity : EnginehostActivity() {
     }
 
     /** Set while an install session is handed over; the installer's failure ends it ([AppUpdate.sessionEnded]). */
-    private var sessionEnd: ((String) -> Unit)? = null
+    private var sessionAttempt: String? = null
 
     private fun startAppInstall(info: AppUpdate.Info) {
         val installButton = findViewById<Button>(R.id.installAppUpdateButton)
         installButton.isEnabled = false
+        val attempt = java.util.UUID.randomUUID().toString()
         val ended: (String) -> Unit = { message ->
-            endAppInstall(info)
-            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+            if (sessionAttempt == attempt) {
+                endAppInstall(info)
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+            }
         }
-        sessionEnd = ended
-        AppUpdate.addSessionEndListener(ended)
+        sessionAttempt = attempt
+        AppUpdate.addSessionEndListener(attempt, ended)
         AppUpdate.downloadAndInstall(
             this,
             info,
-            onStatus = { status -> installButton.text = status },
+            attempt,
+            onStatus = { status -> if (sessionAttempt == attempt) installButton.text = status },
             onError = ended,
-            onHandedOver = {
+            onHandedOver = handedOver@{
+                if (sessionAttempt != attempt) return@handedOver
                 endHandOver = {
                     endAppInstall(info)
                     Toast.makeText(this, R.string.app_update_not_installed, Toast.LENGTH_LONG).show()
@@ -366,7 +371,7 @@ class EnginehostSettingsActivity : EnginehostActivity() {
                 // With no installer screen in front of this one the
                 // system answered without asking; give it a minute.
                 installButton.postDelayed({
-                    if (hasWindowFocus()) endHandOver?.invoke()
+                    if (sessionAttempt == attempt && hasWindowFocus()) endHandOver?.invoke()
                 }, HAND_OVER_TIMEOUT_MS)
             },
         )
@@ -374,8 +379,8 @@ class EnginehostSettingsActivity : EnginehostActivity() {
 
     /** The install did not happen: the button offers it again. */
     private fun endAppInstall(info: AppUpdate.Info) {
-        sessionEnd?.let(AppUpdate::removeSessionEndListener)
-        sessionEnd = null
+        sessionAttempt?.let(AppUpdate::removeSessionEndListener)
+        sessionAttempt = null
         endHandOver = null
         findViewById<Button>(R.id.installAppUpdateButton).apply {
             isEnabled = true
@@ -384,7 +389,7 @@ class EnginehostSettingsActivity : EnginehostActivity() {
     }
 
     override fun onDestroy() {
-        sessionEnd?.let(AppUpdate::removeSessionEndListener)
+        sessionAttempt?.let(AppUpdate::removeSessionEndListener)
         super.onDestroy()
     }
 
