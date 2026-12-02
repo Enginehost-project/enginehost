@@ -39,15 +39,16 @@ object AppUpdate {
     private const val RELEASES = "https://github.com/mytop-project/enginehost/releases/download"
     private const val CHANNEL_METADATA = "dev.enginehost.UPDATE_CHANNEL"
     private val channels = setOf("stable", "testing", "unstable")
+    private val versionedRelease = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,79}-dev\\.[0-9]+")
 
     data class Info(
         val versionCode: Long,
         val versionName: String,
         val apkName: String,
         val apkSha256: String,
-        val channel: String,
     ) {
-        val apkUrl: String get() = "$RELEASES/$channel/$apkName"
+        // The rolling channel can change while the confirmation is open.
+        val apkUrl: String get() = "$RELEASES/v$versionName/$apkName"
     }
 
     fun installedVersionCode(context: Context): Long =
@@ -67,13 +68,12 @@ object AppUpdate {
         require(apkName == if (debug) "enginehost-latest-debug.apk" else "enginehost-latest.apk") {
             "Unexpected APK asset for the installed build type"
         }
-        return Info(
-            json.getLong("versionCode"),
-            json.requiredString("versionName"),
-            apkName,
-            json.requiredSha256(if (debug) "debugApkSha256" else "apkSha256"),
-            channel,
-        )
+        val versionCode = json.getLong("versionCode")
+        val versionName = json.requiredString("versionName")
+        require(versionCode > 0 && versionedRelease.matches(versionName) && versionName.endsWith("-dev.$versionCode")) {
+            "Invalid versioned Enginehost release"
+        }
+        return Info(versionCode, versionName, apkName, json.requiredSha256(if (debug) "debugApkSha256" else "apkSha256"))
     }
 
     /**
