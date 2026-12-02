@@ -99,11 +99,18 @@ object AppUpdate {
         // download can outlast the screen that started it (review, 2026-10-16).
         val context = activity.applicationContext
         fun post(block: () -> Unit) = Async.onMain(activity, block)
+        fun updateStillNeeded(): Boolean {
+            if (info.versionCode > installedVersionCode(context)) return true
+            post { onError(context.getString(R.string.app_update_none)) }
+            return false
+        }
         Async.run {
             runCatching {
+                if (!updateStillNeeded()) return@runCatching
                 val downloading = context.getString(R.string.app_update_downloading, info.versionName)
                 post { onStatus(downloading) }
                 val apk = download(context, info)
+                if (!updateStillNeeded()) return@runCatching
                 val handing = context.getString(R.string.app_update_handing_to_installer)
                 post { onStatus(handing) }
                 commitSession(context, apk, attempt)
