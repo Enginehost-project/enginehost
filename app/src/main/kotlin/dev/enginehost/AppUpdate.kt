@@ -162,18 +162,27 @@ object AppUpdate {
             }
         }
         val sessionId = installer.createSession(params)
-        installer.openSession(sessionId).use { session ->
-            apk.inputStream().use { input ->
-                session.openWrite("enginehost.apk", 0, apk.length()).use { output ->
-                    input.copyTo(output)
-                    session.fsync(output)
+        var committed = false
+        try {
+            installer.openSession(sessionId).use { session ->
+                apk.inputStream().use { input ->
+                    session.openWrite("enginehost.apk", 0, apk.length()).use { output ->
+                        input.copyTo(output)
+                        session.fsync(output)
+                    }
                 }
+                val intent = Intent(context, AppUpdateStatusReceiver::class.java)
+                    .setPackage(context.packageName)
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                    if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+                session.commit(PendingIntent.getBroadcast(context, sessionId, intent, flags).intentSender)
+                committed = true
             }
-            val intent = Intent(context, AppUpdateStatusReceiver::class.java)
-                .setPackage(context.packageName)
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-                if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
-            session.commit(PendingIntent.getBroadcast(context, sessionId, intent, flags).intentSender)
+        } finally {
+            if (!committed) {
+                runCatching { installer.abandonSession(sessionId) }
+                    .onFailure { android.util.Log.w(TAG, "Could not abandon failed update session", it) }
+            }
         }
     }
 }
