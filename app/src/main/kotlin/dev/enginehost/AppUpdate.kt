@@ -139,6 +139,7 @@ object AppUpdate {
 
     /** Screens waiting on an install session they handed over; see [sessionEnded]. */
     internal const val EXTRA_UPDATE_ATTEMPT = "dev.enginehost.extra.APP_UPDATE_ATTEMPT"
+    internal const val EXTRA_UPDATE_SESSION = "dev.enginehost.extra.APP_UPDATE_SESSION"
     private val sessionListeners = java.util.concurrent.ConcurrentHashMap<String, (String) -> Unit>()
 
     fun addSessionEndListener(attempt: String, listener: (String) -> Unit) {
@@ -206,6 +207,7 @@ object AppUpdate {
                 val intent = Intent(context, AppUpdateStatusReceiver::class.java)
                     .setPackage(context.packageName)
                     .putExtra(EXTRA_UPDATE_ATTEMPT, attempt)
+                    .putExtra(EXTRA_UPDATE_SESSION, sessionId)
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or
                     if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
                 session.commit(PendingIntent.getBroadcast(context, sessionId, intent, flags).intentSender)
@@ -237,9 +239,24 @@ class AppUpdateStatusReceiver : BroadcastReceiver() {
         when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")
-                val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return ended()
-                confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                runCatching { context.startActivity(confirm) }.onFailure { ended() }
+                val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+                if (confirm != null) {
+                    confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    if (runCatching { context.startActivity(confirm) }.isSuccess) return
+                }
+                val sessionId = intent.getIntExtra(AppUpdate.EXTRA_UPDATE_SESSION, -1)
+                val installer = context.packageManager.packageInstaller
+                runCatching {
+                    if (sessionId >= 0 && installer.mySessions.any {
+                            it.sessionId == sessionId && it.appPackageName == context.packageName
+                        }
+                    ) {
+                        installer.abandonSession(sessionId)
+                    }
+                }.onFailure {
+                    android.util.Log.w("enginehost-app-update", "Could not abandon the update after confirmation failed", it)
+                }
+                ended()
             }
             PackageInstaller.STATUS_SUCCESS -> Unit
             else -> {
