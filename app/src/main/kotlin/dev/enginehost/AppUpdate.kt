@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Update story for the Enginehost APK itself.
@@ -104,8 +105,16 @@ object AppUpdate {
             post { onError(context.getString(R.string.app_update_none)) }
             return false
         }
+        if (!stagingUpdate.compareAndSet(false, true)) {
+            post { onError(context.getString(R.string.app_update_in_progress)) }
+            return
+        }
         Async.run {
             runCatching {
+                if (context.packageManager.packageInstaller.mySessions.any { it.appPackageName == context.packageName }) {
+                    post { onError(context.getString(R.string.app_update_in_progress)) }
+                    return@runCatching
+                }
                 if (!updateStillNeeded()) return@runCatching
                 val downloading = context.getString(R.string.app_update_downloading, info.versionName)
                 post { onStatus(downloading) }
@@ -119,10 +128,13 @@ object AppUpdate {
                 android.util.Log.w(TAG, "App update failed", error)
                 val message = context.getString(R.string.app_update_failed)
                 post { onError(message) }
+            }.also {
+                stagingUpdate.set(false)
             }
         }
     }
 
+    private val stagingUpdate = AtomicBoolean()
     private const val TAG = "enginehost-app-update"
 
     /** Screens waiting on an install session they handed over; see [sessionEnded]. */

@@ -855,6 +855,7 @@
     <string name="build_details_title">Build details</string>
     <string name="build_details_message">Engine registry snapshot: %1$s</string>
     <string name="app_update_available">Enginehost %1$s</string>
+    <string name="app_update_in_progress">An Enginehost update is already in progress. Finish or cancel it before trying again.</string>
     <string name="app_update_checking">Checking…</string>
     <string name="app_update_none">This is the newest build</string>
     <string name="app_update_check_failed">Could not reach the update server. Check the connection, then try again.</string>
