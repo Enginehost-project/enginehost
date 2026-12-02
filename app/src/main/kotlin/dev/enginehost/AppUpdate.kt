@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.os.Build
 import org.json.JSONObject
 import java.io.File
@@ -26,7 +27,7 @@ import java.io.File
  *
  * "Is this newer" is answered by versionCode, which CI sets to the workflow
  * run number -- a plain monotonic integer -- and publishes alongside the APK
- * in release-info.json on the rolling `latest` release. The check is one
+ * in release-info.json on the installed APK's release channel. The check is one
  * unauthenticated download of that small file; nothing is sent.
  *
  * The release carries two APKs, the release build and the debug build (for
@@ -35,27 +36,43 @@ import java.io.File
  * its rig depends on, and a person's release install never becomes debug.
  */
 object AppUpdate {
-    private const val RELEASES = "https://github.com/mytop-project/enginehost/releases/download/latest"
-    const val RELEASE_INFO_URL = "$RELEASES/release-info.json"
+    private const val RELEASES = "https://github.com/mytop-project/enginehost/releases/download"
+    private const val CHANNEL_METADATA = "dev.enginehost.UPDATE_CHANNEL"
+    private val channels = setOf("stable", "testing", "unstable")
 
-    data class Info(val versionCode: Long, val versionName: String, val apkName: String, val apkSha256: String) {
-        val apkUrl: String get() = "$RELEASES/$apkName"
+    data class Info(
+        val versionCode: Long,
+        val versionName: String,
+        val apkName: String,
+        val apkSha256: String,
+        val channel: String,
+    ) {
+        val apkUrl: String get() = "$RELEASES/$channel/$apkName"
     }
 
     fun installedVersionCode(context: Context): Long =
         context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
 
-    /** Fetches what the rolling release currently is, for this install's build type. Throws on any failure. */
+    /** Fetches the rolling release for this install's channel and build type. Throws on any failure. */
     fun fetch(context: Context): Info {
         // A non-2xx answer throws GitHubHttpException with its status; the update never sends the person's token.
-        val json = JSONObject(checkNotNull(GithubClients.anonymous().get(RELEASE_INFO_URL)).text())
+        @Suppress("DEPRECATION")
+        val channel = context.packageManager.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA)
+            .metaData?.getString(CHANNEL_METADATA)?.takeIf { it in channels } ?: "latest"
+        val release = "$RELEASES/$channel"
+        val json = JSONObject(checkNotNull(GithubClients.anonymous().get("$release/release-info.json")).text())
         require(json.getInt("formatVersion") == 1) { "Unsupported release info" }
         val debug = context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+        val apkName = json.requiredString(if (debug) "debugApkName" else "apkName")
+        require(apkName == if (debug) "enginehost-latest-debug.apk" else "enginehost-latest.apk") {
+            "Unexpected APK asset for the installed build type"
+        }
         return Info(
             json.getLong("versionCode"),
             json.requiredString("versionName"),
-            json.requiredString(if (debug) "debugApkName" else "apkName"),
+            apkName,
             json.requiredSha256(if (debug) "debugApkSha256" else "apkSha256"),
+            channel,
         )
     }
 

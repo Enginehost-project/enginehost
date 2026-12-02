@@ -86,6 +86,7 @@
         android:theme="@style/Theme.Enginehost"
         android:allowBackup="false"
         android:extractNativeLibs="true">
+        <meta-data android:name="dev.enginehost.UPDATE_CHANNEL" android:value="${enginehostUpdateChannel}" />
 
         <!-- Configuration UI and lightweight direct-use game library. -->
         <activity

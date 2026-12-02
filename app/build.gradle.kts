@@ -18,6 +18,10 @@ android {
 
     defaultConfig {
         applicationId = "dev.enginehost"
+        // GitHub provides the release branch without an extra build workflow input.
+        val updateChannel = providers.environmentVariable("GITHUB_REF_NAME").orNull
+            ?.takeIf { it in setOf("stable", "testing", "unstable") } ?: "stable"
+        manifestPlaceholders["enginehostUpdateChannel"] = updateChannel
         minSdk = 26
         targetSdk = 34
         versionCode = if (versionRevision > 0) versionRevision else 1
