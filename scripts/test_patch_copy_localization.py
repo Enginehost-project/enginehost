@@ -1,4 +1,4 @@
-"""Check the patch-install toast's resource wiring for English and debug en-XA."""
+"""Check the patch prompt and result resource wiring for English and debug en-XA."""
 
 from pathlib import Path
 import re
@@ -30,8 +30,25 @@ class PatchCopyLocalizationTest(unittest.TestCase):
         self.assertGreater(len(pseudo), len(default))
         self.assertFalse(pseudo.isascii())
 
-    def read_copy(self, relative_path):
+    def test_patch_prompt_uses_expanded_debug_pseudo_copy(self):
+        activity = APP_SOURCE / "main/kotlin/dev/enginehost/RuntimeActivity.kt"
+        source = activity.read_text(encoding="utf-8")
+        prompt = source.split("private fun offerPatch(", 1)[1].split(".show()", 1)[0]
+        for setter, name in (
+            ("title", "patch_prompt_title"),
+            ("message", "patch_prompt_message"),
+            ("choice", "patch_prompt_choose_file"),
+        ):
+            with self.subTest(resource=name):
+                self.assertIn(f".{setter}(getString(R.string.{name}))", prompt)
+                default = self.read_copy("main/res/values/strings.xml", name)
+                pseudo = self.read_copy("debug/res/values-en-rXA/strings.xml", name)
+                self.assertTrue(pseudo.startswith("[") and pseudo.endswith("]"))
+                self.assertGreater(len(pseudo), len(default))
+                self.assertFalse(pseudo.isascii())
+
+    def read_copy(self, relative_path, name=PATCH_TOAST):
         root = ET.parse(APP_SOURCE / relative_path)
-        matches = root.findall(f"./string[@name='{PATCH_TOAST}']")
+        matches = root.findall(f"./string[@name='{name}']")
         self.assertEqual(len(matches), 1)
         return matches[0].text

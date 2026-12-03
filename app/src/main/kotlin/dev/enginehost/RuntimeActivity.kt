@@ -284,13 +284,9 @@ class RuntimeActivity : FragmentActivity() {
         LoadingCover.lift()
         pendingRequiredFile = engineRequiredFile
         Sheet(this)
-            .title("This game requires a patch")
-            .message(
-                "This game's data is packed in a form the engine can't read on its own. " +
-                    "If you have the compatibility patch for it, choose the file and " +
-                    "Enginehost will put it in place.",
-            )
-            .choice("Choose file") {
+            .title(getString(R.string.patch_prompt_title))
+            .message(getString(R.string.patch_prompt_message))
+            .choice(getString(R.string.patch_prompt_choose_file)) {
                 runCatching {
                     startActivityForResult(
                         Intent(Intent.ACTION_OPEN_DOCUMENT)

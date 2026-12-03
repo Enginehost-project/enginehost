@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="patch_installed_restarting">[Þåţçĥ îñšţåļļéð - ŕéšţåŕţîñĝ one two three]</string>
+    <string name="patch_prompt_title">[Ţĥîš ĝåɱé ŕéǫûîŕéš å þåţçĥ one two]</string>
+    <string name="patch_prompt_message">[Ţĥîš ĝåɱé’š ðåţå îš þåçķéð îñ å ƒöŕɱ ţĥé éñĝîñé çåñ’ţ ŕéåð öñ îţš öŵñ. Îƒ ýöû ĥåṽé ţĥé çöɱþåţîƀîļîţý þåţçĥ ƒöŕ îţ, çĥööšé ţĥé ƒîļé åñð Éñĝîñéĥöšţ ŵîļļ þûţ îţ îñ þļåçé. one two three four five six seven eight]</string>
+    <string name="patch_prompt_choose_file">[Çĥööšé ƒîļé one]</string>
 </resources>

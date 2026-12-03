@@ -873,4 +873,7 @@
     </plurals>
     <string name="launch_folder_missing">The game folder is not there: %1$s. If it is on a memory card, check that the card is inserted and mounted, then try again.</string>
     <string name="patch_installed_restarting">Patch installed - restarting</string>
+    <string name="patch_prompt_title">This game requires a patch</string>
+    <string name="patch_prompt_message">This game\'s data is packed in a form the engine can\'t read on its own. If you have the compatibility patch for it, choose the file and Enginehost will put it in place.</string>
+    <string name="patch_prompt_choose_file">Choose file</string>
 </resources>
