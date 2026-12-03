@@ -316,7 +316,7 @@ class RuntimeActivity : FragmentActivity() {
         if (folder == null) { finish(); return }
         val installed = PatchSupply.install(this, picked, folder, pendingRequiredFile)
         if (!installed) {
-            failAndFinish("Couldn't use that file as a patch for this game")
+            failAndFinish(getString(R.string.patch_install_rejected))
             return
         }
         // Relaunch cleanly rather than resuming a half-started engine:

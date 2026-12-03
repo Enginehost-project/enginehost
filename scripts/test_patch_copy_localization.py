@@ -47,6 +47,24 @@ class PatchCopyLocalizationTest(unittest.TestCase):
                 self.assertGreater(len(pseudo), len(default))
                 self.assertFalse(pseudo.isascii())
 
+    def test_rejected_patch_uses_expanded_debug_pseudo_copy(self):
+        activity = APP_SOURCE / "main/kotlin/dev/enginehost/RuntimeActivity.kt"
+        source = activity.read_text(encoding="utf-8")
+        name = "patch_install_rejected"
+        self.assertRegex(
+            source,
+            r"if \(!installed\) \{\s*failAndFinish\(getString\(R\.string\."
+            + name + r"\)\)\s*return",
+        )
+        default = self.read_copy("main/res/values/strings.xml", name)
+        pseudo = self.read_copy("debug/res/values-en-rXA/strings.xml", name)
+        self.assertEqual(
+            "Couldn't use that file as a patch for this game", default.replace(r"\'", "'")
+        )
+        self.assertTrue(pseudo.startswith("[") and pseudo.endswith("]"))
+        self.assertGreater(len(pseudo), len(default))
+        self.assertFalse(pseudo.isascii())
+
     def read_copy(self, relative_path, name=PATCH_TOAST):
         root = ET.parse(APP_SOURCE / relative_path)
         matches = root.findall(f"./string[@name='{name}']")
