@@ -487,6 +487,7 @@
     <string name="engine_save_none_installed">No cores installed yet.</string>
     <string name="engine_save_uses_shared">Shared folder</string>
     <string name="use_shared_save_folder">Use the shared folder</string>
+    <string name="browser_start_shared_storage_required">Choose a folder on internal or removable shared storage</string>
     <string name="browser_start">Browse from</string>
     <string name="use_android_default">Android default</string>
     <string name="android_default">Android default</string>

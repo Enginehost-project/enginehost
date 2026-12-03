@@ -6,6 +6,7 @@ import android.provider.DocumentsContract
 
 /** Optional initial location for game/config folder navigation. */
 class GameBrowserStartStore(context: Context) {
+    private val resources = context.resources
     private val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
 
     fun treeUri(): Uri? = preferences.getString(KEY_TREE_URI, null)
@@ -22,7 +23,7 @@ class GameBrowserStartStore(context: Context) {
 
     fun select(uri: Uri) {
         require(uri.authority == "com.android.externalstorage.documents") {
-            "Choose a folder on internal or removable shared storage"
+            resources.getString(R.string.browser_start_shared_storage_required)
         }
         DocumentsContract.getTreeDocumentId(uri)
         preferences.edit().putString(KEY_TREE_URI, uri.toString()).apply()
