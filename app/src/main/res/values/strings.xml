@@ -872,4 +872,5 @@
         <item quantity="other">Couldn\'t copy %1$d save files into the game folder. They\'re still in %2$s.</item>
     </plurals>
     <string name="launch_folder_missing">The game folder is not there: %1$s. If it is on a memory card, check that the card is inserted and mounted, then try again.</string>
+    <string name="patch_installed_restarting">Patch installed - restarting</string>
 </resources>

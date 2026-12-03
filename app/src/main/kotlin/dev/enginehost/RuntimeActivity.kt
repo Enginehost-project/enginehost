@@ -326,7 +326,7 @@ class RuntimeActivity : FragmentActivity() {
         // Relaunch cleanly rather than resuming a half-started engine:
         // the module already failed once and its native state is not
         // guaranteed to be re-entrant.
-        Toast.makeText(this, "Patch installed - restarting", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, R.string.patch_installed_restarting, Toast.LENGTH_SHORT).show()
         startActivity(intent)
         finish()
     }
