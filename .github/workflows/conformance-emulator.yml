@@ -80,11 +80,11 @@ jobs:
           mkdir -p cores
           while read -r repo line; do
             tag="$(for t in "$line-testing" "$line-unstable"; do
-              gh release view "$t" -R "Droidtop/$repo" --json publishedAt --jq ".publishedAt + \" $t\"" 2>/dev/null
+              gh release view "$t" -R "mytop-project/$repo" --json publishedAt --jq ".publishedAt + \" $t\"" 2>/dev/null
             done | sort -r | head -1 | cut -d' ' -f2)"
             [ -n "$tag" ] || { echo "$repo has neither $line-testing nor $line-unstable" >&2; exit 1; }
             echo "$repo: $tag"
-            gh release download "$tag" -R "Droidtop/$repo" -p '*.enginehost.tar.xz' -D cores
+            gh release download "$tag" -R "mytop-project/$repo" -p '*.enginehost.tar.xz' -D cores
           done <<'EOF'
           enginehost-html-plugin html-v1
           enginehost-love2d-plugin love2d-11-v1

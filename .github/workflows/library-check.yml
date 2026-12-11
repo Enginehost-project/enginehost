@@ -76,7 +76,7 @@ jobs:
           echo "pinned: $(git -C "$SUBMODULE" rev-parse HEAD)"
           from=origin
           if [ -n "$REPOSITORY" ]; then
-            case "$REPOSITORY" in Droidtop/*|bi0shacker001/*) ;; *) echo "repository must be Droidtop's or bi0shacker001's" >&2; exit 1;; esac
+            case "$REPOSITORY" in mytop-project/*|Droidtop/*|bi0shacker001/*) ;; *) echo "repository must be mytop-project's or bi0shacker001's" >&2; exit 1;; esac
             from="https://github.com/$REPOSITORY"
           fi
           git -C "$SUBMODULE" fetch --depth=1 "$from" "$REF"
