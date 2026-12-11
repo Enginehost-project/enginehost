@@ -7,7 +7,7 @@ name: Library check
 # names its submodule and its commit:
 #
 #   enginehost:
-#     uses: mytop-project/enginehost/.github/workflows/library-check.yml@develop
+#     uses: Enginehost-project/enginehost/.github/workflows/library-check.yml@develop
 #     with:
 #       submodule: vendor/mytop-net
 #       ref: ${{ github.sha }}
@@ -51,15 +51,15 @@ permissions:
 
 jobs:
   build:
-    if: github.repository != 'mytop-project/enginehost' || github.ref != 'refs/heads/develop'
+    if: github.repository != 'Enginehost-project/enginehost' || github.ref != 'refs/heads/develop'
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout Enginehost (with submodules)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # Called from a library, github.repository is the library's, so name Enginehost and its mainline, develop.
-          repository: mytop-project/enginehost
-          ref: ${{ github.repository == 'mytop-project/enginehost' && github.ref || 'develop' }}
+          repository: Enginehost-project/enginehost
+          ref: ${{ github.repository == 'Enginehost-project/enginehost' && github.ref || 'develop' }}
           submodules: recursive
           fetch-depth: 1
           persist-credentials: false

@@ -38,7 +38,7 @@ import subprocess
 import sys
 import tempfile
 
-REPO = os.environ.get("GITHUB_REPOSITORY", "mytop-project/enginehost")
+REPO = os.environ.get("GITHUB_REPOSITORY", "Enginehost-project/enginehost")
 
 # Published asset name -> path under OUTPUTS. Same layout the build job's
 # artifact and the rolling "latest" release have always used.

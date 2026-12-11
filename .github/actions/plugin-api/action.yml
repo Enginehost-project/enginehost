@@ -22,7 +22,7 @@ runs:
       run: echo "ref=$ACTION_REF" >> "$GITHUB_OUTPUT"
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       with:
-        repository: mytop-project/enginehost
+        repository: Enginehost-project/enginehost
         # The API and the action always match.
         ref: ${{ steps.pin.outputs.ref }}
         path: ${{ inputs.path }}

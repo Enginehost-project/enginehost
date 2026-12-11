@@ -8,7 +8,7 @@ name: Sign engine bundle
 #     needs: android
 #     permissions:
 #       contents: read
-#     uses: mytop-project/enginehost/.github/workflows/sign-engine-bundle.yml@<sha>
+#     uses: Enginehost-project/enginehost/.github/workflows/sign-engine-bundle.yml@<sha>
 #     with:
 #       tooling-sha: <the same sha>
 #       unsigned-artifact: ...
@@ -42,7 +42,7 @@ on:
     inputs:
       tooling-sha:
         description: >-
-          Full commit SHA of mytop-project/enginehost whose scripts/ sign the
+          Full commit SHA of Enginehost-project/enginehost whose scripts/ sign the
           bundle. Use the same commit this workflow is pinned to.
         type: string
         required: true
@@ -120,7 +120,7 @@ jobs:
       - name: Check out the version tooling
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          repository: mytop-project/enginehost
+          repository: Enginehost-project/enginehost
           ref: ${{ inputs.tooling-sha }}
           path: enginehost-tooling
           persist-credentials: false
@@ -157,7 +157,7 @@ jobs:
       - name: Check out the conformance tooling and the app's engine names
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          repository: mytop-project/enginehost
+          repository: Enginehost-project/enginehost
           ref: ${{ inputs.tooling-sha }}
           path: enginehost-tooling
           persist-credentials: false
@@ -210,7 +210,7 @@ jobs:
       - name: Check out the signing tooling and the pinned root key
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          repository: mytop-project/enginehost
+          repository: Enginehost-project/enginehost
           ref: ${{ inputs.tooling-sha }}
           path: enginehost-tooling
           persist-credentials: false

@@ -41,7 +41,7 @@ name: Re-sign a stable engine release
 #     resign:
 #       permissions:
 #         contents: write
-#       uses: mytop-project/enginehost/.github/workflows/resign-engine-release.yml@<sha>
+#       uses: Enginehost-project/enginehost/.github/workflows/resign-engine-release.yml@<sha>
 #       with:
 #         tooling-sha: <the same sha>
 #         source-tag: ${{ inputs.source-tag }}
@@ -57,7 +57,7 @@ on:
   workflow_call:
     inputs:
       tooling-sha:
-        description: Full commit SHA of mytop-project/enginehost whose scripts/ re-sign; the commit this workflow is pinned to.
+        description: Full commit SHA of Enginehost-project/enginehost whose scripts/ re-sign; the commit this workflow is pinned to.
         type: string
         required: true
       source-tag:
@@ -132,7 +132,7 @@ jobs:
       - name: Check out the signing tooling and the pinned root key
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          repository: mytop-project/enginehost
+          repository: Enginehost-project/enginehost
           ref: ${{ inputs.tooling-sha }}
           path: enginehost-tooling
           persist-credentials: false
@@ -292,7 +292,7 @@ jobs:
       - name: Check out the signing tooling and the pinned root keys
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          repository: mytop-project/enginehost
+          repository: Enginehost-project/enginehost
           ref: ${{ inputs.tooling-sha }}
           path: enginehost-tooling
           persist-credentials: false
@@ -394,7 +394,7 @@ jobs:
       - name: Check out the signing tooling and the pinned root keys
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          repository: mytop-project/enginehost
+          repository: Enginehost-project/enginehost
           ref: ${{ inputs.tooling-sha }}
           path: enginehost-tooling
           persist-credentials: false

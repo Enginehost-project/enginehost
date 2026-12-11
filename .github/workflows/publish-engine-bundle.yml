@@ -10,7 +10,7 @@ name: Publish engine bundle
 #     if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
 #     permissions:
 #       contents: write
-#     uses: mytop-project/enginehost/.github/workflows/publish-engine-bundle.yml@<sha>
+#     uses: Enginehost-project/enginehost/.github/workflows/publish-engine-bundle.yml@<sha>
 #     with:
 #       tooling-sha: <the same sha>
 #       artifact-name: <the artifact the sign job uploaded>
@@ -33,7 +33,7 @@ on:
     inputs:
       tooling-sha:
         description: >-
-          Full commit SHA of mytop-project/enginehost whose scripts/ publish the
+          Full commit SHA of Enginehost-project/enginehost whose scripts/ publish the
           bundle. Use the same commit this workflow is pinned to.
         type: string
         required: true
@@ -79,7 +79,7 @@ jobs:
       - name: Check out the publishing tooling
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          repository: mytop-project/enginehost
+          repository: Enginehost-project/enginehost
           ref: ${{ inputs.tooling-sha }}
           path: enginehost-tooling
           persist-credentials: false

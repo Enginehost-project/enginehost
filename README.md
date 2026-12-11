@@ -6,8 +6,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mytop-project/enginehost/releases"><img alt="Latest build" src="https://img.shields.io/github/v/release/mytop-project/enginehost?include_prereleases&label=build&style=flat-square"></a>
-  <a href="https://github.com/mytop-project/enginehost/actions/workflows/build.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/mytop-project/enginehost/build.yml?branch=stable&label=build&style=flat-square"></a>
+  <a href="https://github.com/Enginehost-project/enginehost/releases"><img alt="Latest build" src="https://img.shields.io/github/v/release/Enginehost-project/enginehost?include_prereleases&label=build&style=flat-square"></a>
+  <a href="https://github.com/Enginehost-project/enginehost/actions/workflows/build.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Enginehost-project/enginehost/build.yml?branch=stable&label=build&style=flat-square"></a>
   <img alt="Android 8.0 and newer" src="https://img.shields.io/badge/Android-8.0%2B-3ddc84?style=flat-square">
   <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square"></a>
   <img alt="Status: early development" src="https://img.shields.io/badge/status-early%20development-d69e2e?style=flat-square">
@@ -48,7 +48,7 @@ Games it cannot run are still listed and tagged with the builds they ship, so ot
 
 You need a device on Android 8.0 or newer with an arm64-v8a or x86_64 processor. Builds and cores are 64-bit only.
 
-1. Open the [Stable app download](https://github.com/mytop-project/enginehost/releases/tag/latest) and download `enginehost-latest.apk`.
+1. Open the [Stable app download](https://github.com/Enginehost-project/enginehost/releases/tag/latest) and download `enginehost-latest.apk`.
 2. Open the file and allow the install when Android asks.
 3. Start Enginehost, open **Cores**, press **Add**, and install the cores for the engines your games use. **Install all** adds every core the channel offers.
 4. In **Library**, press **Add games** and pick a game folder, or a folder of games to scan.
