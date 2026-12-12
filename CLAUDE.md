@@ -12,7 +12,7 @@ any flow in the UI has a programmatic equivalent, and vice versa. The bundle con
   (`codex/engine-bundles` is retired.)
 - **Builds are CI** (`.github/workflows/build.yml`). A change is done when CI is green on its commit.
   Say what was and was not verified; a green build is not proof that a game runs.
-- **No AI attribution anywhere.** No `Co-Authored-By`, no "Generated with", in commits or PRs.
+- **No AI attribution anywhere.** No `Co-Authored-By`, no "Generated with", in commits or PRs. Run `scripts/install-hooks.sh` once per clone and worktree: its `commit-msg` hook rejects such a message before it is pushed, so no commit needs a rewrite and a force-push.
 - **Commit messages** are plain prose saying why, citing evidence.
 - **Decisions go into the docs** in the same change. State comes from code, not from notes.
 - **One mechanism per job.** Consolidate duplicates; delete the dead code you replace.

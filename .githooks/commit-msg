@@ -1,0 +1,21 @@
+#!/bin/sh
+# Rejects a commit message CI would reject, before it is pushed, so nothing needs a rewrite and a force-push afterward.
+# Install once per clone:  scripts/install-hooks.sh
+#
+# The rule it runs is the one in .github/workflows/commit-hygiene.yml, which is the one rule of every repository
+# (mytop-project/droidtop-platforms commit-hygiene.yml): no reference to an AI model or tool in the message or in the
+# author or committer identity.
+set -u
+msg="$1"
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+# Git's own comment lines are dropped before the commit is made; so are they here.
+grep -v '^#' "$msg" > "$tmp"
+
+words='anthropic|claude|openai|chatgpt|gpt-?[0-9o]+|codex|copilot|gemini|bard|llama|mistral|mixtral|deepseek|qwen|kimi|moonshot|glm-?[0-9]|zhipu|nemotron|grok|xai|cohere|ollama|openrouter|opencode|windsurf|tabnine|llms?|large language model'
+pattern="(^|[^a-z0-9])(${words})([^a-z0-9]|\$)|🤖|co-authored-by:.*(noreply|bot)@"
+if { cat "$tmp"; git var GIT_AUTHOR_IDENT 2>/dev/null; git var GIT_COMMITTER_IDENT 2>/dev/null; } | grep -Eiq "$pattern"; then
+    echo "commit-msg: the message or the author or committer names an AI model or tool; this repository does not accept that." >&2
+    exit 1
+fi
+exit 0
