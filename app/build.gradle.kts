@@ -93,6 +93,9 @@ android {
     // compiled in as source like mytop-net: mytop-input's pad model (PadFamily, PadFamilies.classify, SDL's ids) and
     // mytop-plugins' plugin-host AIDL (dev.droidtop.pluginhost), which this app used to carry its own copies of.
     sourceSets.getByName("main").java.srcDir("../vendor/mytop-input/pads/src/main/kotlin")
+    // The one HTTP helper for a server that is not GitHub (mytop-project/mytop-downloads' http module, compiled in as source):
+    // voice models, the translator, the stats endpoint. Its own tests run in that repository.
+    sourceSets.getByName("main").java.srcDir("../vendor/mytop-downloads/http/src/main/kotlin")
     sourceSets.getByName("main").aidl.srcDir("../vendor/mytop-plugins/android/aidl")
 }
 

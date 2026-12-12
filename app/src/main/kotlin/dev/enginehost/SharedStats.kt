@@ -5,9 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
+import dev.droidtop.shared.http.Http
+import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 
 /**
  * Anonymous ratings of voice and translation models, opt-in (docs/stats-schema.md;

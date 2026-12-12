@@ -13,3 +13,6 @@
 [submodule "vendor/mytop-net"]
 	path = vendor/mytop-net
 	url = https://github.com/mytop-project/mytop-net
+[submodule "vendor/mytop-downloads"]
+	path = vendor/mytop-downloads
+	url = https://github.com/mytop-project/mytop-downloads

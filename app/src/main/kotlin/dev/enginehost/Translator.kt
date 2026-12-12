@@ -1,8 +1,9 @@
 package dev.enginehost
 
+import dev.droidtop.shared.http.Http
+import java.net.URI
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.URI
 
 /**
  * A translation service the person chose, with their own account (docs/text-services.md,
