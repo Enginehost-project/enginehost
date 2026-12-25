@@ -53,7 +53,9 @@ test -s "$inputs/ENGINEHOST-INPUTS-SHA256SUMS" || {
     echo "Exact Enginehost Android toolchain/dependency inputs have not been admitted." >&2
     exit 1
 }
+printf '%s  %s\n' c0425bd831eb7c40c1d71e3c43b03bec9a4e27661c48119b29449ce9fec235a9 "$inputs/ENGINEHOST-INPUTS-SHA256SUMS" | sha256sum -c -
 (cd "$inputs"; sha256sum -c ENGINEHOST-INPUTS-SHA256SUMS)
+test -s "$ANDROID_HOME/build-tools/35.0.0/package.xml"
 printf '%s  %s\n' b266d5ff6b90eada6dc3b20cb090e3731302e553a27c5d3e4df1f0d76beaff06 "$inputs/gradle-9.3.1-bin.zip" | sha256sum -c -
 printf '%s  %s\n' 633c24321e06b1fe79feafa03ea16cbc0f8a286641e2da3559bac91bdb13bd96 "$inputs/sherpa-onnx-1.13.8.aar" | sha256sum -c -
 test -d /opt/omw/enginehost-ci/jdk17
@@ -64,8 +66,9 @@ unzip -q "$inputs/gradle-9.3.1-bin.zip" -d "$work"
 export GRADLE_USER_HOME="$work/gradle-home"
 mkdir -p "$GRADLE_USER_HOME/caches/enginehost"
 tar -xf "$inputs/verified-maven-modules-2.tar" -C "$GRADLE_USER_HOME/caches"
+(cd "$GRADLE_USER_HOME/caches"; sha256sum -c "$inputs/MAVEN-SHA256SUMS" >/dev/null)
 install -m 600 "$inputs/sherpa-onnx-1.13.8.aar" "$GRADLE_USER_HOME/caches/enginehost/sherpa-onnx-1.13.8.aar"
-"$work/gradle-9.3.1/bin/gradle" --offline --no-daemon --max-workers=4 \
+"$work/gradle-9.3.1/bin/gradle" --offline --no-daemon --max-workers=4 -Pandroid.builder.sdkDownload=false \
     :app:testDebugUnitTest :plugin-web:testDebugUnitTest :app:assembleDebug --stacktrace 2>&1 | tee "$artifact/gradle.log"
 # Require real JUnit results, including all changed contract suites. A
 # skipped suite or an unexecuted test is not accepted.
@@ -75,6 +78,7 @@ out=pathlib.Path(sys.argv[1])/'junit'
 out.mkdir()
 required={'dev.enginehost.TrustedCallersTest','dev.enginehost.SavesOutboxTest','dev.enginehost.OfferedEngineGamesTest','dev.enginehost.CallerAccessTest'}
 seen=set()
+total=suites=0
 for module in ('app','plugin-web'):
     paths=list(pathlib.Path(module,'build/test-results/testDebugUnitTest').glob('TEST-*.xml'))
     if not paths:
@@ -88,8 +92,12 @@ for module in ('app','plugin-web'):
             assert int(suite.attrib['tests'])>0 and int(suite.attrib.get('skipped',0))==0, name
             seen.add(name)
         assert int(suite.attrib.get('failures',0))==0 and int(suite.attrib.get('errors',0))==0, name
+        assert int(suite.attrib.get('skipped',0))==0, ('skipped test',name)
+        suites+=1
+        total+=int(suite.attrib['tests'])
         shutil.copy2(path,target/path.name)
 assert seen==required, ('missing changed suites',required-seen)
+(out.parent/'junit-summary.txt').write_text(f'{suites} suites, {total} tests, no failures/errors/skips\n')
 PY
 apk=app/build/outputs/apk/debug/app-debug.apk
 test -s "$apk"
@@ -97,10 +105,14 @@ python3 - "$apk" <<'PY'
 import sys,zipfile
 with zipfile.ZipFile(sys.argv[1]) as z:
     names=set(z.namelist())
+    assert len(names)==len(z.namelist())
     assert z.testzip() is None
     for abi in ('arm64-v8a','x86_64'):
         assert f'lib/{abi}/libenginehost_sandbox.so' in names
 PY
+"$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$apk" > "$artifact/apk-badging.txt"
+grep -q "^package: name='dev.enginehost'" "$artifact/apk-badging.txt"
+"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk" > "$artifact/apk-signature.txt"
 cp "$apk" "$artifact/enginehost-debug-NOT-FOR-INSTALL.apk"
 sha256sum "$artifact/enginehost-debug-NOT-FOR-INSTALL.apk" >> "$artifact/receipt.txt"
 printf 'android_app_and_junit=passed; debug key only, NOT FOR INSTALL over the existing app\n' >> "$artifact/receipt.txt"
