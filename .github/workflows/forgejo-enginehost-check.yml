@@ -1,0 +1,113 @@
+name: Forgejo - Enginehost integration (original Fibrewall) checks
+# Check-only automation on the admitted review branch. Manual qualification,
+# release signing, and publication are separate, unchanged workflows.
+on:
+  push:
+    branches: [ci/enginehost-integration-original-pin]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    if: github.server_url != 'https://github.com' && github.event_name == 'push' && github.ref == 'refs/heads/ci/enginehost-integration-original-pin'
+    runs-on: omw-android-native
+    timeout-minutes: 60
+    steps:
+      - name: Check out exact reviewed source and its pinned canonical dependencies
+        shell: bash
+        env:
+          FORGEJO_JOB_TOKEN: ${{ github.token }}
+          QUALIFICATION_MODE: android
+        run: |
+          set -euo pipefail
+          case "$QUALIFICATION_MODE" in native|android) ;; *) exit 2;; esac
+          test -n "$FORGEJO_JOB_TOKEN"
+          git init --quiet .
+          git remote add origin "${GITHUB_SERVER_URL%/}/$GITHUB_REPOSITORY.git"
+          header="$(printf 'x-access-token:%s' "$FORGEJO_JOB_TOKEN" | base64 -w0)"
+          git -c credential.helper= -c "http.extraHeader=Authorization: Basic $header" fetch --no-tags origin "$GITHUB_SHA"
+          git checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          candidate=6e49c3e91eedc45fa76b1b6ed63468dc157e0e3c
+          git merge-base --is-ancestor "$candidate" HEAD
+          git diff --exit-code "$candidate" HEAD -- app plugin-api plugin-web plugin-native scripts gradle gradle.properties build.gradle.kts settings.gradle.kts vendor
+          # The migrated repositories are canonical on Forgejo. Never pull
+          # a moving upstream branch or use another service's credentials.
+          fetch_pin() {
+            local path="$1" repository="$2" pin
+            pin="$(git ls-tree HEAD "$path" | awk '$1 == "160000" {print $3}')"
+            test "${#pin}" = 40
+            git -C "$path" init --quiet
+            git -C "$path" remote add origin "${GITHUB_SERVER_URL%/}/$repository.git"
+            git -C "$path" -c credential.helper= -c "http.extraHeader=Authorization: Basic $header" fetch --no-tags --depth=1 origin "$pin"
+            git -C "$path" checkout --quiet --detach FETCH_HEAD
+            test "$(git -C "$path" rev-parse HEAD)" = "$pin"
+            printf '%s %s %s\n' "$path" "$repository" "$pin"
+          }
+          admitted=/opt/omw/enginehost-ci/inputs
+          if [ -f "$admitted/enginehost-vendors-6e49c3e.tar" ]; then
+            # Authenticated Forgejo SSH retrieval and Git object verification
+            # admitted these exact six trees. Use the immutable local inputs
+            # rather than widening this job's repository-scoped token.
+            printf '%s  %s\n' b3b14ded6df0a287138c71efc0362d06fa5113c05707c8eb3dcf3220dc5f9b44 "$admitted/enginehost-vendors-6e49c3e.tar" | sha256sum -c -
+            printf '%s  %s\n' 63acbefa1c143f0259c49b5b081e2e7da0765e8ec3df9a8f5c402ac1393d9a4a "$admitted/enginehost-source-manifest-6e49c3e.json" | sha256sum -c -
+            tar --no-same-owner -xf "$admitted/enginehost-vendors-6e49c3e.tar"
+            python3 - "$admitted/enginehost-source-manifest-6e49c3e.json" <<'PY'
+          import json, pathlib, subprocess, sys
+          manifest=json.load(open(sys.argv[1]))
+          assert manifest['product']=='6e49c3e91eedc45fa76b1b6ed63468dc157e0e3c'
+          assert len(manifest['gitlinks'])==6
+          for entry in manifest['gitlinks']:
+              path=entry['path']
+              pin=subprocess.check_output(['git','ls-tree','HEAD',path],text=True).split()[2]
+              assert pin==entry['commit']
+              got=subprocess.check_output(['git','-C',path,'rev-parse','HEAD','HEAD^{tree}'],text=True).splitlines()
+              assert got==[pin,entry['tree']]
+              assert not subprocess.check_output(['git','-C',path,'status','--porcelain','--untracked-files=all'],text=True)
+          PY
+          else
+            fetch_pin vendor/sandbox mschuett/fibrewall
+            if [ "$QUALIFICATION_MODE" = android ]; then
+              fetch_pin vendor/droidtop-platforms mytop-project/droidtop-platforms
+              fetch_pin vendor/mytop-downloads mytop-project/mytop-downloads
+              fetch_pin vendor/mytop-input mytop-project/mytop-input
+              fetch_pin vendor/mytop-net mytop-project/mytop-net
+              fetch_pin vendor/mytop-plugins mytop-project/mytop-plugins
+            fi
+          fi
+          unset header FORGEJO_JOB_TOKEN
+
+      - name: Prepare unprivileged qualification
+        id: prepare
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u android-ci)" = 1000
+          artifact="$(mktemp -d /tmp/enginehost-qualification.XXXXXX)"
+          chown -R android-ci:android-ci "$GITHUB_WORKSPACE"
+          chown android-ci:android-ci "$artifact"
+          chmod 700 "$artifact"
+          printf 'workflow=%s\nproduct=6e49c3e91eedc45fa76b1b6ed63468dc157e0e3c\n' "$GITHUB_SHA" > "$artifact/receipt.txt"
+          chown android-ci:android-ci "$artifact/receipt.txt"
+          printf 'artifact=%s\n' "$artifact" >> "$GITHUB_OUTPUT"
+
+      - name: Run the actual qualification
+        shell: bash
+        env:
+          MODE: android
+          ARTIFACT: ${{ steps.prepare.outputs.artifact }}
+        run: |
+          set -euo pipefail
+          runuser -u android-ci -- env -i HOME=/home/android-ci LANG=C.UTF-8 CI=true \
+            PATH=/opt/omw/android-ci/sdk/cmake/3.22.1/bin:/usr/bin:/bin \
+            bash "$GITHUB_WORKSPACE/ci/qualify-enginehost.sh" "$GITHUB_WORKSPACE" "$MODE" "$ARTIFACT"
+
+      - name: Report check receipts without publishing packages
+        if: always() && steps.prepare.outputs.artifact != ''
+        shell: bash
+        env:
+          ARTIFACT: ${{ steps.prepare.outputs.artifact }}
+        run: |
+          set -euo pipefail
+          for report in receipt.txt junit-summary.txt; do
+            [ ! -f "$ARTIFACT/$report" ] || cat "$ARTIFACT/$report"
+          done
