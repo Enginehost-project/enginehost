@@ -49,13 +49,36 @@ jobs:
             test "$(git -C "$path" rev-parse HEAD)" = "$pin"
             printf '%s %s %s\n' "$path" "$repository" "$pin"
           }
-          fetch_pin vendor/sandbox mschuett/fibrewall
-          if [ "$QUALIFICATION_MODE" = android ]; then
-            fetch_pin vendor/droidtop-platforms mytop-project/droidtop-platforms
-            fetch_pin vendor/mytop-downloads mytop-project/mytop-downloads
-            fetch_pin vendor/mytop-input mytop-project/mytop-input
-            fetch_pin vendor/mytop-net mytop-project/mytop-net
-            fetch_pin vendor/mytop-plugins mytop-project/mytop-plugins
+          admitted=/opt/omw/enginehost-ci/inputs
+          if [ -f "$admitted/enginehost-vendors-e1ec349.tar" ]; then
+            # Authenticated Forgejo SSH retrieval and Git object verification
+            # admitted these exact six trees. Use the immutable local inputs
+            # rather than widening this job's repository-scoped token.
+            printf '%s  %s\n' fcdc4cce3a8ff7e23dcfcec97bf486df8140bd5454919ad71961dde74b86a448 "$admitted/enginehost-vendors-e1ec349.tar" | sha256sum -c -
+            printf '%s  %s\n' 0166e621a6ccc640aeb4932159e93a618122b634a6c7c1c08a9bf3a7dc942828 "$admitted/enginehost-source-manifest.json" | sha256sum -c -
+            tar --no-same-owner -xf "$admitted/enginehost-vendors-e1ec349.tar"
+            python3 - "$admitted/enginehost-source-manifest.json" <<'PY'
+          import json, pathlib, subprocess, sys
+          manifest=json.load(open(sys.argv[1]))
+          assert manifest['product']=='e1ec3498a90c1a0d21bcafcfc96a2f2dc1dad4d4'
+          assert len(manifest['gitlinks'])==6
+          for entry in manifest['gitlinks']:
+              path=entry['path']
+              pin=subprocess.check_output(['git','ls-tree','HEAD',path],text=True).split()[2]
+              assert pin==entry['commit']
+              got=subprocess.check_output(['git','-C',path,'rev-parse','HEAD','HEAD^{tree}'],text=True).splitlines()
+              assert got==[pin,entry['tree']]
+              assert not subprocess.check_output(['git','-C',path,'status','--porcelain','--untracked-files=all'],text=True)
+          PY
+          else
+            fetch_pin vendor/sandbox mschuett/fibrewall
+            if [ "$QUALIFICATION_MODE" = android ]; then
+              fetch_pin vendor/droidtop-platforms mytop-project/droidtop-platforms
+              fetch_pin vendor/mytop-downloads mytop-project/mytop-downloads
+              fetch_pin vendor/mytop-input mytop-project/mytop-input
+              fetch_pin vendor/mytop-net mytop-project/mytop-net
+              fetch_pin vendor/mytop-plugins mytop-project/mytop-plugins
+            fi
           fi
           unset header FORGEJO_JOB_TOKEN
 
