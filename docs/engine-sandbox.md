@@ -2220,6 +2220,20 @@ between the two pins is opt-in, and Enginehost asks for none of it:
 The library's suite passed at the new pin on Linux x86_64 (543 checks). Its benchmark puts a
 brokered `stat` at about 47 µs there; the console's cost is the FUSE walk the cache removes.
 
+The 0.7.0 integration candidate retains the checked-confinement contract
+branch (b2a3de0) as well as the released 0.7.0 changes (f4cb039), in the
+merged library revision 726d2bc80ec92c033137051edaffe25b21152085.
+The release line alone does not expose the required enforcement-report
+stages. Enginehost keeps the same required guarantee mask and accepts
+only an applied report for an enforcing launch. Rig-only learning must
+return the advisory zero-guarantee report; release builds still have no
+learning switch. Neither filesystem-view switching nor brokered Internet
+access is enabled. The newer broker and protected-path changes are
+qualified against the previous pin using the library's same-host native
+benchmark and confinement suite. Actual game loading and SD-card
+performance require separate measurements on the Retroid; a desktop
+broker microbenchmark does not establish either.
+
 - `sbx_lockdown()` installs a seccomp filter on every thread (TSYNC; a
   lockdown that misses a thread fails instead). Every system call that names
   a path traps; the SIGSYS handler sends it over a `SOCK_SEQPACKET` socket,

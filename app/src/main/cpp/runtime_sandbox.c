@@ -191,12 +191,27 @@ Java_dev_enginehost_RuntimeSandbox_lockdown0(JNIEnv *env, jclass clazz, jint fd,
             stage, result, confinement.reason[0] ? confinement.reason : "no additional details",
             confinement.unavailable, confinement.blocking);
         close(fd);
-    } else if (confinement.stage == SBX_REPORT_APPLIED) {
+    } else if (learn) {
+        if (confinement.stage != SBX_REPORT_LEARNING || confinement.effective != 0) {
+            __android_log_print(ANDROID_LOG_ERROR, "EnginehostSandbox",
+                "Advisory learning returned an unexpected report; refusing launch");
+            return -EPERM;
+        }
+        __android_log_print(ANDROID_LOG_WARN, "EnginehostSandbox",
+            "Advisory learning active; no confinement attested");
+    } else if (confinement.stage == SBX_REPORT_APPLIED &&
+               (confinement.effective & requirements.required) == requirements.required) {
         __android_log_print(ANDROID_LOG_DEBUG, "EnginehostSandbox",
             "Confinement applied (%s): guarantees=0x%" PRIx64 ", residual=0x%" PRIx64
             ", unavailable=0x%" PRIx64 ", blocked=0x%" PRIx64,
             confinement.backend, confinement.effective, confinement.residual,
             confinement.unavailable, confinement.blocking);
+    } else {
+        /* A successful return without applied evidence is not permission to
+         * run a core. The Kotlin caller stops the launch on this error. */
+        __android_log_print(ANDROID_LOG_ERROR, "EnginehostSandbox",
+            "Confinement returned without the required applied guarantees; refusing launch");
+        return -EPERM;
     }
     return result;
 }
