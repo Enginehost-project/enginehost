@@ -6,6 +6,12 @@ root=$1
 mode=$2
 artifact=$3
 test "$(id -u)" != 0
+# Preserve the runner's system Python; the reviewed bundle scripts use
+# Python 3.10+ annotations. The admitted native image includes Python 3.12
+# at an isolated PATH prefix sourced from the audited Python CI image.
+export PATH=/opt/omw/enginehost-ci/python312-bin:$PATH
+python3 -c 'import sys; assert sys.version_info >= (3, 10), sys.version'
+python3 --version
 cd "$root"
 work="$(mktemp -d /tmp/enginehost-build.XXXXXX)"
 export ANDROID_HOME=/opt/omw/android-ci/sdk
