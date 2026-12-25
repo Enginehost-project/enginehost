@@ -1,0 +1,102 @@
+name: Forgejo - Enginehost integration qualification
+on:
+  workflow_dispatch:
+    inputs:
+      qualification:
+        description: Native Android libraries, or the full Android build once its exact inputs are admitted
+        required: true
+        default: native
+        type: choice
+        options:
+          - native
+          - android
+permissions:
+  contents: read
+jobs:
+  qualify:
+    if: github.server_url != 'https://github.com'
+    runs-on: omw-android-native
+    timeout-minutes: 60
+    steps:
+      - name: Check out exact reviewed source and its pinned canonical dependencies
+        shell: bash
+        env:
+          FORGEJO_JOB_TOKEN: ${{ github.token }}
+          QUALIFICATION_MODE: ${{ inputs.qualification }}
+        run: |
+          set -euo pipefail
+          case "$QUALIFICATION_MODE" in native|android) ;; *) exit 2;; esac
+          test -n "$FORGEJO_JOB_TOKEN"
+          git init --quiet .
+          git remote add origin "${GITHUB_SERVER_URL%/}/$GITHUB_REPOSITORY.git"
+          header="$(printf 'x-access-token:%s' "$FORGEJO_JOB_TOKEN" | base64 -w0)"
+          git -c credential.helper= -c "http.extraHeader=Authorization: Basic $header" fetch --no-tags origin "$GITHUB_SHA"
+          git checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          candidate=e1ec3498a90c1a0d21bcafcfc96a2f2dc1dad4d4
+          git merge-base --is-ancestor "$candidate" HEAD
+          git diff --exit-code "$candidate" HEAD -- app plugin-api plugin-web plugin-native scripts gradle gradle.properties build.gradle.kts settings.gradle.kts vendor
+          # The migrated repositories are canonical on Forgejo. Never pull
+          # a moving upstream branch or use another service's credentials.
+          fetch_pin() {
+            local path="$1" repository="$2" pin
+            pin="$(git ls-tree HEAD "$path" | awk '$1 == "160000" {print $3}')"
+            test "${#pin}" = 40
+            git -C "$path" init --quiet
+            git -C "$path" remote add origin "${GITHUB_SERVER_URL%/}/$repository.git"
+            git -C "$path" -c credential.helper= -c "http.extraHeader=Authorization: Basic $header" fetch --no-tags --depth=1 origin "$pin"
+            git -C "$path" checkout --quiet --detach FETCH_HEAD
+            test "$(git -C "$path" rev-parse HEAD)" = "$pin"
+            printf '%s %s %s\n' "$path" "$repository" "$pin"
+          }
+          fetch_pin vendor/sandbox mschuett/fibrewall
+          if [ "$QUALIFICATION_MODE" = android ]; then
+            fetch_pin vendor/droidtop-platforms mytop-project/droidtop-platforms
+            fetch_pin vendor/mytop-downloads mytop-project/mytop-downloads
+            fetch_pin vendor/mytop-input mytop-project/mytop-input
+            fetch_pin vendor/mytop-net mytop-project/mytop-net
+            fetch_pin vendor/mytop-plugins mytop-project/mytop-plugins
+          fi
+          unset header FORGEJO_JOB_TOKEN
+
+      - name: Prepare unprivileged qualification
+        id: prepare
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u android-ci)" = 1000
+          (cd ci/vendor/forgejo-upload-artifact
+            sha256sum -c <<'CHECKSUMS'
+          a268a12ef879ff03b64aad08321bcbaaf0c752d75c4bee4c5b32899b8cf6019a  action.yml
+          3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5  LICENSE
+          806648fb99b0bf1af67883ab32472fb6012883a91c5859d9c63f33edfc18c409  dist/upload/index.js
+          3a2a70b46acaa39ab728edd9aedf818a3e78610f14b24ca6c2cfb25dcd76949b  PROVENANCE.md
+          CHECKSUMS
+          )
+          artifact="$(mktemp -d /tmp/enginehost-qualification.XXXXXX)"
+          chown -R android-ci:android-ci "$GITHUB_WORKSPACE"
+          chown android-ci:android-ci "$artifact"
+          chmod 700 "$artifact"
+          printf 'workflow=%s\nproduct=e1ec3498a90c1a0d21bcafcfc96a2f2dc1dad4d4\n' "$GITHUB_SHA" > "$artifact/receipt.txt"
+          chown android-ci:android-ci "$artifact/receipt.txt"
+          printf 'artifact=%s\n' "$artifact" >> "$GITHUB_OUTPUT"
+
+      - name: Run the actual qualification
+        shell: bash
+        env:
+          MODE: ${{ inputs.qualification }}
+          ARTIFACT: ${{ steps.prepare.outputs.artifact }}
+        run: |
+          set -euo pipefail
+          runuser -u android-ci -- env -i HOME=/home/android-ci LANG=C.UTF-8 CI=true \
+            PATH=/opt/omw/android-ci/sdk/cmake/3.22.1/bin:/usr/bin:/bin \
+            bash "$GITHUB_WORKSPACE/ci/qualify-enginehost.sh" "$GITHUB_WORKSPACE" "$MODE" "$ARTIFACT"
+
+      - name: Retain test receipts and non-installable debug output
+        if: always() && steps.prepare.outputs.artifact != ''
+        uses: ./ci/vendor/forgejo-upload-artifact
+        with:
+          name: enginehost-qualification-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.prepare.outputs.artifact }}
+          retention-days: 14
+          if-no-files-found: error
