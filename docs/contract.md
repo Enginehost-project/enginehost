@@ -328,11 +328,17 @@ without it, none of this runs and nothing waits for it.
   had to follow every change droidtop made, stubs included: one method inserted on droidtop's side (droidtop 716ee6d5 added
   `inputToken` on 2026-10-29) moved every later call onto the wrong method here,
   droidtop's `handle` arriving as `startJob`. It answers **only droidtop**:
-  the calling uid must be `dev.droidtop.app`, signed by a certificate
-  pinned in `DroidtopLink.DROIDTOP_CERTS` (droidtop's release key; a debug build
+  the calling uid must own `com.oniimediaworks.oniidroid` (current)
+  or `dev.droidtop.app` (legacy), with all current APK signers pinned
+  by `TrustedCallers` (droidtop's release key; a debug build
   of droidtop is signed differently and is not answered). Every other caller gets
   `PERMISSION_DENIED`, or `false` from `loadContained`. `loadContained` keeps the
-  broker droidtop hands over (`DroidtopLink`); `unloadPlugin` drops it. No
+  broker OniiDroid hands over (`DroidtopLink`); when both authentic builds
+  are installed, the current package owns the broker. A stale disconnect or
+  failed call from an earlier connection cannot remove its replacement.
+  Launch consent and the game-ended broadcast use the actual calling package;
+  legacy decisions stay in place, and the new package is not implicitly
+  allowed. No
   screens, jobs, relays or `invoke`.
 - **`saves.roots` `roots`** (droidtop's #546 design, section 8; the shape is on
   mytop-project/tracker#547). It replaced `saves.locations@1` on 2026-10-23: droidtop asks
@@ -393,16 +399,33 @@ without it, none of this runs and nothing waits for it.
   - A report droidtop could not be asked about (not installed or connected, the knock
     unanswered, the call failed) or that it answered "not ready yet" is sent again when
     droidtop connects (`loadContained`) and when Enginehost starts.
-  - A newer end of the same game and folder replaces the older report. At most 50 wait, none
-    older than 14 days, and none past 20 answered attempts.
+  - A newer end of the same game and folder replaces the older report. A temporary
+    absence, unready or missing game, or failed transport retains the report
+    without an age, count or retry cutoff. Only an explicit acceptance or a known
+    permanent invalid-location refusal removes it. A slow reply cannot prevent
+    another game end from being written; an acknowledgment applies only to
+    the exact report sent. Malformed saved queue data is preserved for recovery,
+    not silently replaced.
+  - **Needs a rig check:** Install the normally signed current OniiDroid APK
+    and Enginehost candidate, approve the application-interface integration,
+    start an engine game from each app and confirm they choose the same
+    usable save location. End a game while OniiDroid is unavailable, then
+    reconnect and confirm its reported-save list and actual save sync recover.
+    Repeat with the legacy build alone. The legacy and current packages must
+    keep separate launch-consent decisions; a differently signed package
+    must not connect.
 - **droidtop's engine games** are registered on Enginehost's Home
   (`DroidtopLibrary`, `library.read list_engine_games`) when droidtop connects
   and when Home comes back, at most every ten minutes. Only the game's folder
   is taken. Its config stays the person's, made in Game setup, and nothing is
   written into its folder. A game Enginehost registered this way is dropped
-  only when droidtop's complete list no longer has it **and** its folder is
-  gone, because dropping its row also drops the person's own choices for it.
-  A game the person added themselves is never dropped.
+  only when an explicitly complete, well-formed list no longer has it **and**
+  its folder is gone while its parent remains available. Missing storage or
+  a partial list cannot remove an import. A game the person added themselves
+  is never dropped. Equivalent local paths do not create new rows. Library
+  classification remains usable while the remote reply is pending; a new
+  offer triggers another classification pass, and a successful refresh
+  can retry an earlier unknown game's saved report.
 - **Without a broker** (droidtop has not bound Enginehost since it started),
   Enginehost knocks on droidtop's door (`IAppInterfaceDoor.knock`, action
   `dev.droidtop.plugin.APP_INTERFACE_DOOR`) and waits up to five seconds for

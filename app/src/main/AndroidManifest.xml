@@ -41,6 +41,7 @@
          docs/security/2026-09-27-launch-entry-consent.md.
     -->
     <queries>
+        <package android:name="com.oniimediaworks.oniidroid" />
         <package android:name="dev.droidtop.app" />
         <!-- The device's text-to-speech engines, which GameSpeech reads a game's lines with (docs/text-services.md). -->
         <intent>

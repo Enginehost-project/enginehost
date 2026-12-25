@@ -24,7 +24,7 @@ sealed class LaunchCaller {
      * launch and allowed or blocked in the list (owner, 2026-10-17: "Any forced
      * approval violates the user's right to choice").
      */
-    object Droidtop : LaunchCaller()
+    data class Droidtop(val packageName: String) : LaunchCaller()
 
     /**
      * No real caller identity could be trusted: no referrer at all (the
@@ -42,7 +42,7 @@ sealed class LaunchCaller {
     val storeKey: String
         get() = when (this) {
             InApp -> IN_APP_KEY
-            Droidtop -> TrustedCallers.DROIDTOP_PACKAGE
+            is Droidtop -> packageName
             Unknown -> UNKNOWN_KEY
             is App -> packageName
         }
@@ -69,7 +69,7 @@ sealed class LaunchCaller {
             val intent = activity.intent
             if (intent.hasExtra(Intent.EXTRA_REFERRER) || intent.hasExtra(Intent.EXTRA_REFERRER_NAME)) return Unknown
             val callerPackage = activity.referrer?.host ?: return Unknown
-            return if (TrustedCallers.isDroidtop(activity.packageManager, callerPackage)) Droidtop else App(callerPackage)
+            return if (TrustedCallers.isDroidtop(activity.packageManager, callerPackage)) Droidtop(callerPackage) else App(callerPackage)
         }
     }
 }

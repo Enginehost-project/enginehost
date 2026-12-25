@@ -5,56 +5,51 @@ import android.os.Build
 import java.security.MessageDigest
 
 /**
- * Whether a package name Enginehost was told is droidtop really is: droidtop's
- * own package under droidtop's own signing certificate, checked against
- * PackageManager, never against anything an intent's own extras said about
- * themselves. Used only to decide whether an external `LAUNCH` gets
- * [LaunchActivity]'s external-caller consent prompt (see
- * [LaunchEntryActivity]); it grants no permission, and nothing is skipped or
- * assumed true if the check itself cannot run.
+ * One identity check for Enginehost's launch contract and application-interface
+ * broker. OniiDroid's normal APK changed package name; the explicitly supported
+ * legacy build keeps the old name. Both still need the same pinned current APK
+ * signer. A name alone, an older certificate in a signing lineage, or one
+ * trusted signer among several is not sufficient.
  */
 object TrustedCallers {
-    const val DROIDTOP_PACKAGE = "dev.droidtop.app"
+    const val DROIDTOP_PACKAGE = "com.oniimediaworks.oniidroid"
+    const val LEGACY_DROIDTOP_PACKAGE = "dev.droidtop.app"
+    private val packages = listOf(DROIDTOP_PACKAGE, LEGACY_DROIDTOP_PACKAGE)
 
-    /**
-     * SHA-256 of the X.509 certificate droidtop's APK is signed with.
-     * Extracted 2026-09-27 from both assets of the `mytop-project/droidtop`
-     * `latest` release (`droidtop-latest.apk`, `droidtop-latest-debug.apk`);
-     * both carry this same certificate, so one entry covers rig and
-     * production installs alike. There is one droidtop signer, unlike
-     * Enginehost's own per-repository operational subkeys
-     * (docs/plugin-catalog.md): this is the app's own APK signature, a
-     * separate thing from any origin key.
-     */
-    private const val DROIDTOP_CERT_SHA256 =
+    // The existing DroidTop release signing certificate, unchanged by the
+    // package rename (also present on the published OniiDroid build 4809).
+    internal const val DROIDTOP_CERT_SHA256 =
         "38b1ef4bc47fa8cd62ffcbb43fa85d7f450e9c2d4a8b690776d2218b23f0749f"
 
-    fun isDroidtop(pm: PackageManager, packageName: String): Boolean {
-        if (packageName != DROIDTOP_PACKAGE) return false
-        val certs = signingCertificates(pm, packageName) ?: return false
-        return certs.any { sha256Hex(it) == DROIDTOP_CERT_SHA256 }
-    }
+    internal fun trustedIdentity(packageName: String, signers: Set<String>): Boolean =
+        packageName in packages && signers.isNotEmpty() && signers.all { it == DROIDTOP_CERT_SHA256 }
 
-    private fun signingCertificates(pm: PackageManager, packageName: String): List<ByteArray>? = try {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val info = pm.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
-            val signingInfo = info.signingInfo ?: return null
-            val history = if (signingInfo.hasMultipleSigners()) {
-                signingInfo.apkContentsSigners
-            } else {
-                signingInfo.signingCertificateHistory
-            }
-            history?.map { it.toByteArray() }
+    /** Prefer the authentic current APK; accept the legacy APK on its own. */
+    internal fun selectPackage(candidates: Collection<String>, signers: (String) -> Set<String>): String? =
+        packages.firstOrNull { it in candidates && trustedIdentity(it, signers(it)) }
+
+    fun preferredPackage(pm: PackageManager): String? =
+        selectPackage(packages) { currentSigners(pm, it) }
+
+    /** The actual Binder UID must own the authenticated package. */
+    fun callerPackage(pm: PackageManager, uid: Int): String? = runCatching {
+        selectPackage(pm.getPackagesForUid(uid).orEmpty().toList()) { currentSigners(pm, it) }
+    }.getOrNull()
+
+    fun isDroidtop(pm: PackageManager, packageName: String): Boolean =
+        packageName in packages && trustedIdentity(packageName, currentSigners(pm, packageName))
+
+    @Suppress("DEPRECATION")
+    private fun currentSigners(pm: PackageManager, packageName: String): Set<String> = runCatching {
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val info = pm.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo
+                ?: return@runCatching emptySet<String>()
+            info.apkContentsSigners
         } else {
-            @Suppress("DEPRECATION")
-            val info = pm.getPackageInfo(packageName, PackageManager.GET_SIGNATURES)
-            @Suppress("DEPRECATION")
-            info.signatures?.map { it.toByteArray() }
+            pm.getPackageInfo(packageName, PackageManager.GET_SIGNATURES).signatures
         }
-    } catch (e: PackageManager.NameNotFoundException) {
-        null
-    }
-
-    private fun sha256Hex(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        signatures.orEmpty().map { signature ->
+            MessageDigest.getInstance("SHA-256").digest(signature.toByteArray()).joinToString("") { "%02x".format(it) }
+        }.toSet()
+    }.getOrDefault(emptySet())
 }

@@ -78,8 +78,9 @@ object EngineCores {
     fun reportChanged(context: Context) {
         val app = context.applicationContext
         Async.run {
-            if (!DroidtopLink.isConnected()) {
-                if (DroidtopSaves.installed(app) && !DroidtopSaves.ensureConnected(app)) {
+            val packageName = TrustedCallers.preferredPackage(app.packageManager) ?: return@run
+            if (!DroidtopLink.isConnected(packageName)) {
+                if (!DroidtopSaves.ensureConnected(app)) {
                     Log.i(TAG, "droidtop did not connect; it reads the core list when it next does")
                 }
                 return@run

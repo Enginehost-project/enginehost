@@ -106,7 +106,7 @@ class CallerAccessTest {
     @Test
     fun `droidtop with no decision is asked about, and its decision is the person's`() {
         // Owner, 2026-10-17: "Any forced approval violates the user's right to choice."
-        val key = LaunchCaller.Droidtop.storeKey
+        val key = LaunchCaller.Droidtop(TrustedCallers.DROIDTOP_PACKAGE).storeKey
         assertEquals(EffectiveAccess.Ask, EffectiveAccess.forCaller(key, stored = null, resolvesHttpHandler = neverResolvesHttp))
         assertEquals(EffectiveAccess.Block(null), EffectiveAccess.forCaller(key, CallerDecision.BLOCK, neverResolvesHttp))
         assertEquals(EffectiveAccess.Allow, EffectiveAccess.forCaller(key, CallerDecision.ALLOW, neverResolvesHttp))
@@ -116,7 +116,8 @@ class CallerAccessTest {
 
     @Test
     fun `storeKey identifies droidtop, an app, and the unrecognized bucket distinctly`() {
-        assertEquals(TrustedCallers.DROIDTOP_PACKAGE, LaunchCaller.Droidtop.storeKey)
+        assertEquals(TrustedCallers.DROIDTOP_PACKAGE, LaunchCaller.Droidtop(TrustedCallers.DROIDTOP_PACKAGE).storeKey)
+        assertEquals(TrustedCallers.LEGACY_DROIDTOP_PACKAGE, LaunchCaller.Droidtop(TrustedCallers.LEGACY_DROIDTOP_PACKAGE).storeKey)
         assertEquals(LaunchCaller.UNKNOWN_KEY, LaunchCaller.Unknown.storeKey)
         assertEquals("com.example.app", LaunchCaller.App("com.example.app").storeKey)
         assertEquals(LaunchCaller.IN_APP_KEY, LaunchCaller.InApp.storeKey)

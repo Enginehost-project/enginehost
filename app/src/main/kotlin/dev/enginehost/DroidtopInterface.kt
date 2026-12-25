@@ -3,9 +3,7 @@ package dev.enginehost
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Binder
-import android.os.Build
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.util.Log
@@ -18,7 +16,6 @@ import dev.droidtop.pluginhost.IPluginRuntimeCallback
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.security.MessageDigest
 
 /**
  * Enginehost as one of droidtop's plugins: an `app_interface` plugin, which is
@@ -57,8 +54,13 @@ class DroidtopInterfaceService : Service() {
             broker: IPluginHostBroker?,
         ): Boolean {
             files?.forEach { runCatching { it.close() } }
-            if (!caller() || pluginId == null || broker == null) return false
-            DroidtopLink.connected(pluginId, broker)
+            val packageName = TrustedCallers.callerPackage(context.packageManager, Binder.getCallingUid())
+                ?: return false
+            // When both authentic builds are present, only the current app
+            // owns this exchange. Do not let a late legacy connection replace it.
+            if (packageName != TrustedCallers.preferredPackage(context.packageManager) ||
+                pluginId == null || broker == null) return false
+            DroidtopLink.connected(this, packageName, pluginId, broker)
             // droidtop connected: list its engine games now (A7a: "The app asks again when droidtop connects").
             Async.run { runCatching { DroidtopLibrary.sync(context) } }
             // Save reports droidtop missed while it was away (mytop-project/tracker#885).
@@ -80,7 +82,8 @@ class DroidtopInterfaceService : Service() {
         override fun lastLoadError(pluginId: String?): String? = null
 
         override fun unloadPlugin(pluginId: String?) {
-            if (caller() && pluginId != null) DroidtopLink.disconnected(pluginId)
+            val packageName = TrustedCallers.callerPackage(context.packageManager, Binder.getCallingUid())
+            if (packageName != null && pluginId != null) DroidtopLink.disconnected(this, packageName, pluginId)
         }
 
         override fun invoke(pluginId: String?, capability: String?, argsJson: String?): String =
@@ -188,87 +191,59 @@ internal object SaveRoots {
  * goes through [call]; without a broker there is none to make.
  */
 object DroidtopLink {
-    const val DROIDTOP_PACKAGE = "dev.droidtop.app"
+    private data class Connection(val owner: Any, val packageName: String, val pluginId: String, val broker: IPluginHostBroker)
 
-    /**
-     * SHA-256 of droidtop's APK signing certificate (lowercase hex), the only
-     * signer Enginehost answers: droidtop's release key, read from the v2
-     * signing block of droidtop.apk v0.2.0-dev.2257 (mytop-project/tracker#547).
-     * A debug build of droidtop is signed differently and is not answered.
-     */
-    internal val DROIDTOP_CERTS: Set<String> = setOf(
-        "38b1ef4bc47fa8cd62ffcbb43fa85d7f450e9c2d4a8b690776d2218b23f0749f",
-    )
-
-    @Volatile private var broker: IPluginHostBroker? = null
-    @Volatile private var pluginId: String? = null
-
-    /** Signalled when a broker arrives, so [awaitConnected] wakes at once rather than polling. */
+    @Volatile private var connection: Connection? = null
     private val arrived = Object()
 
-    internal fun connected(id: String, given: IPluginHostBroker) {
-        pluginId = id
-        broker = given
-        synchronized(arrived) { arrived.notifyAll() }
+    internal fun connected(owner: Any, packageName: String, id: String, given: IPluginHostBroker) {
+        synchronized(arrived) {
+            connection = Connection(owner, packageName, id, given)
+            arrived.notifyAll()
+        }
     }
 
-    /** Waits up to [timeoutMs] for a broker; true when one is here. Blocks: not the main thread. */
-    fun awaitConnected(timeoutMs: Long): Boolean {
+    /** Wait for the intended package's authenticated connection, not another installed build. */
+    fun awaitConnected(timeoutMs: Long, packageName: String): Boolean {
         val until = android.os.SystemClock.uptimeMillis() + timeoutMs
         synchronized(arrived) {
-            while (broker == null) {
+            while (!isConnected(packageName)) {
                 val left = until - android.os.SystemClock.uptimeMillis()
                 if (left <= 0) break
                 arrived.wait(left)
             }
         }
-        return broker != null
+        return isConnected(packageName)
     }
 
-    internal fun disconnected(id: String) {
-        if (pluginId == id) {
-            broker = null
-            pluginId = null
+    internal fun disconnected(owner: Any, packageName: String, id: String) {
+        synchronized(arrived) {
+            if (connection?.let { it.owner === owner && it.packageName == packageName && it.pluginId == id } == true) {
+                connection = null
+            }
         }
     }
 
-    fun isConnected(): Boolean = broker != null
+    fun isConnected(packageName: String? = null): Boolean = connection?.let {
+        packageName == null || it.packageName == packageName
+    } ?: false
 
-    /** One broker call: `{api, version, op, args}`; the parsed `{ok, data|error}` reply, or null with no broker or no answer. */
+    /** One broker call: `{api, version, op, args}`; its parsed reply, or null. */
     fun call(api: String, op: String, args: JSONObject, version: Int = 1): JSONObject? {
-        val current = broker ?: return null
+        val current = connection ?: return null
         val request = JSONObject().put("api", api).put("version", version).put("op", op).put("args", args)
-        return runCatching { JSONObject(current.call(request.toString())) }.getOrElse {
-            // A dead binder: droidtop went away. The next knock connects again.
-            broker = null
+        return runCatching { JSONObject(current.broker.call(request.toString())) }.getOrElse {
+            // A failed old call must not clear a newer app connection.
+            synchronized(arrived) {
+                if (connection === current) connection = null
+            }
             null
         }
     }
 
-    /** Whether [uid] is droidtop: its package, signed with a pinned certificate. */
-    fun isDroidtop(context: Context, uid: Int): Boolean {
-        val packages = context.packageManager.getPackagesForUid(uid) ?: return false
-        return DROIDTOP_PACKAGE in packages && isInstalled(context)
-    }
+    fun isDroidtop(context: Context, uid: Int): Boolean =
+        TrustedCallers.callerPackage(context.packageManager, uid) != null
 
-    /** Whether droidtop's package is installed and signed with a pinned certificate: an app that only took its name is not. */
-    fun isInstalled(context: Context): Boolean {
-        val signers = signerDigests(context.packageManager, DROIDTOP_PACKAGE)
-        return signers.isNotEmpty() && signers.all { it in DROIDTOP_CERTS }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun signerDigests(pm: PackageManager, packageName: String): Set<String> = runCatching {
-        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val info = pm.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo
-                ?: return@runCatching emptySet<String>()
-            // A rotated key's current signer is the last in its history; several signers must all be pinned.
-            if (info.hasMultipleSigners()) info.apkContentsSigners else info.signingCertificateHistory.takeLast(1).toTypedArray()
-        } else {
-            pm.getPackageInfo(packageName, PackageManager.GET_SIGNATURES).signatures
-        }
-        signatures.orEmpty().map { signature ->
-            MessageDigest.getInstance("SHA-256").digest(signature.toByteArray()).joinToString("") { "%02x".format(it) }
-        }.toSet()
-    }.getOrDefault(emptySet())
+    fun isInstalled(context: Context): Boolean =
+        TrustedCallers.preferredPackage(context.packageManager) != null
 }

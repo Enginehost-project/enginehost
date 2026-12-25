@@ -1,30 +1,24 @@
 package dev.enginehost
 
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.UUID
 
 /**
- * Game-ended save reports droidtop has not taken yet (`saves report_changed`, mytop-project/tracker#885).
- *
- * droidtop trusts its `GAME_ENDED` broadcast only for a folder droidtop itself passed as `saveRoot`;
- * saves written anywhere else reach its synced folder only through this report, over the broker.
- * So a report must not be lost when droidtop's broker is not there at the moment a game ends
- * (droidtop not running, the knock unanswered in time, a call failing) or when droidtop answers
- * that it is not ready yet. Every report is written here first and removed only once droidtop
- * accepted it or refused it for good; the rest are sent again when droidtop connects and when
- * Enginehost starts ([DroidtopSaves.flush]).
- *
- * Plain JVM code over one JSON file, so the rules are unit-tested (SavesOutboxTest). Callers run
- * it off the main thread.
+ * Durable game-ended reports for OniiDroid's idempotent saves report_changed
+ * API (#885). A newer end supersedes an older one for the same game and
+ * save folder, but temporary absence, a failed transport and an unready
+ * library are never reasons to discard a pending report.
  */
 object SavesOutbox {
-    /** One game-ended report, as `saves report_changed` sends it. */
     data class Report(val path: String, val saveFolder: String, val reason: String, val endedAtMs: Long, val attempts: Int = 0) {
-        fun toJson(): JSONObject = JSONObject().put("path", path).put("saveFolder", saveFolder)
-            .put("reason", reason).put("endedAtMs", endedAtMs).put("attempts", attempts)
-
-        /** The broker call's arguments: the report without the outbox's own bookkeeping. */
+        fun toJson(): JSONObject = args().put("attempts", attempts)
         fun args(): JSONObject = JSONObject().put("path", path).put("saveFolder", saveFolder)
             .put("reason", reason).put("endedAtMs", endedAtMs)
 
@@ -37,98 +31,141 @@ object SavesOutbox {
         }
     }
 
-    /** What became of one attempt to send a report. */
-    enum class Outcome {
-        /** droidtop took it: drop it. */
-        DELIVERED,
-        /** droidtop said no for good (no such game, a folder it never takes): drop it, it would say no again. */
-        REFUSED,
-        /** Not taken this time (no broker, no answer, not ready): keep it for the next connection. */
-        RETRY,
-    }
-
-    /** At most this many reports wait; the oldest go first. */
-    const val MAX_PENDING = 50
-
-    /** A report this old is dropped: its saves have long since been played over. */
-    const val MAX_AGE_MS = 14L * 24 * 60 * 60 * 1000
-
-    /** A report not taken after this many answered attempts is dropped, so nothing is retried for ever. */
-    const val MAX_ATTEMPTS = 20
+    enum class Outcome { DELIVERED, REFUSED, RETRY }
 
     /**
-     * What droidtop's reply means. A missing reply or a failed call is a retry. An accepted report is
-     * delivered. A refusal is final, except "not ready yet", which droidtop gives while its library loads
-     * (AppInterfaceSaves.changed: "droidtop's library is not ready yet; tell it again in a moment").
+     * A known invalid save location cannot be taken by OniiDroid. Its library
+     * may not yet contain a game after a scan, card removal or offline period;
+     * retain that report, and retain unknown or incomplete responses.
      */
     fun outcome(reply: JSONObject?): Outcome {
-        if (reply == null || !reply.optBoolean("ok")) return Outcome.RETRY
+        if (reply == null || reply.opt("ok") != true) return Outcome.RETRY
         val data = reply.optJSONObject("data") ?: return Outcome.RETRY
-        if (data.optBoolean("accepted")) return Outcome.DELIVERED
-        val message = data.optString("message")
-        return if (message.contains("not ready", ignoreCase = true)) Outcome.RETRY else Outcome.REFUSED
+        return when (data.opt("accepted")) {
+            true -> Outcome.DELIVERED
+            false -> if (data.optString("message").contains("takes saves only from a folder in shared storage", ignoreCase = true))
+                Outcome.REFUSED else Outcome.RETRY
+            else -> Outcome.RETRY
+        }
     }
 
-    /** Adds [report], replacing an older one for the same game and folder (the newer end is what counts). */
+    /** Only the latest report for a game and save folder matters. An older
+     * game-ended worker may reach the disk after the newer one. */
     @Synchronized
-    fun add(file: File, report: Report, nowMs: Long) {
-        val kept = read(file).filterNot { it.path == report.path && it.saveFolder == report.saveFolder }
-        write(file, prune(kept + report, nowMs))
+    fun add(file: File, report: Report) {
+        val current = try {
+            read(file)
+        } catch (bad: CorruptOutbox) {
+            // Preserve damaged data for recovery rather than replacing it
+            // with an empty array. Other IO errors remain failures.
+            val backup = File(file.parentFile, file.name + ".corrupt-" + UUID.randomUUID())
+            Files.move(file.toPath(), backup.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            emptyList()
+        }
+        val same = current.filter { it.path == report.path && it.saveFolder == report.saveFolder }
+        if (same.any { it.endedAtMs > report.endedAtMs }) return
+        if (same.singleOrNull() == report) return
+        val kept = current.filterNot { it.path == report.path && it.saveFolder == report.saveFolder }
+        write(file, (kept + report).sortedBy { it.endedAtMs })
     }
 
-    /** The reports waiting, oldest first. */
     @Synchronized
     fun pending(file: File): List<Report> = read(file)
 
     /**
-     * Sends every waiting report with [send], oldest first, and keeps what was not taken. Stops at the
-     * first one droidtop could not be asked about at all ([send] returned null: no broker), since the
-     * rest would fail the same way. Returns how many were delivered.
+     * Work on a snapshot without holding the outbox lock during a slow
+     * Binder call. Apply acknowledgments only to the exact reports sent;
+     * a later game end written during the round remains pending. A crash
+     * before the receipt is saved may resend a report, which the API
+     * explicitly supports.
      */
-    @Synchronized
-    fun deliver(file: File, nowMs: Long, log: (String) -> Unit = {}, send: (Report) -> JSONObject?): Int {
-        val waiting = prune(read(file), nowMs)
-        val kept = mutableListOf<Report>()
+    fun deliver(file: File, log: (String) -> Unit = {}, send: (Report) -> JSONObject?): Int {
+        val waiting = pending(file)
+        val receipts = mutableMapOf<Report, Report?>()
         var delivered = 0
-        var stopped = false
         for (report in waiting) {
-            if (stopped) { kept += report; continue }
-            val reply = runCatching { send(report) }.getOrNull()
-            if (reply == null) { stopped = true; kept += report; continue }
+            val reply = runCatching { send(report) }.getOrNull() ?: break
             when (outcome(reply)) {
-                Outcome.DELIVERED -> { delivered++; log("droidtop took the saves in ${report.saveFolder}") }
-                Outcome.REFUSED -> log("droidtop refused the saves in ${report.saveFolder}: ${reply.optJSONObject("data")?.optString("message")}")
+                Outcome.DELIVERED -> {
+                    receipts[report] = null
+                    delivered++
+                    log("OniiDroid took the saves in ${report.saveFolder}")
+                }
+                Outcome.REFUSED -> {
+                    receipts[report] = null
+                    log("OniiDroid refused the saves in ${report.saveFolder}: ${reply.optJSONObject("data")?.optString("message")}")
+                }
                 Outcome.RETRY -> {
-                    val next = report.copy(attempts = report.attempts + 1)
-                    if (next.attempts >= MAX_ATTEMPTS) log("dropped the report for ${report.saveFolder} after ${next.attempts} attempts")
-                    else kept += next
+                    receipts[report] = report.copy(attempts = if (report.attempts == Int.MAX_VALUE) Int.MAX_VALUE else report.attempts + 1)
                 }
             }
         }
-        write(file, kept)
+        if (receipts.isNotEmpty()) synchronized(this) {
+            val current = read(file)
+            val remaining = current.mapNotNull { report ->
+                if (receipts.containsKey(report)) receipts[report] else report
+            }
+            if (remaining != current) write(file, remaining)
+        }
         return delivered
     }
 
-    private fun prune(reports: List<Report>, nowMs: Long): List<Report> =
-        reports.filter { it.endedAtMs <= 0 || nowMs - it.endedAtMs <= MAX_AGE_MS }.takeLast(MAX_PENDING)
+    private class CorruptOutbox(message: String, cause: Throwable? = null) : IOException(message, cause)
 
     private fun read(file: File): List<Report> {
-        if (!file.isFile) return emptyList()
-        val array = runCatching { JSONArray(file.readText()) }.getOrNull() ?: return emptyList()
-        return (0 until array.length()).mapNotNull { array.optJSONObject(it)?.let(Report::fromJson) }
+        if (!file.exists()) return emptyList()
+        val raw = file.readText()
+        val array = try {
+            JSONArray(raw)
+        } catch (bad: JSONException) {
+            throw CorruptOutbox("Unreadable save report outbox", bad)
+        }
+        return (0 until array.length()).map { index ->
+            array.optJSONObject(index)?.let(Report::fromJson)
+                ?: throw CorruptOutbox("Unreadable save report at index $index")
+        }
     }
 
-    /** Written to a temporary file and renamed over, so a crash leaves the old list or the new one. */
+    /** Same-directory atomic replacement. Never remove the old queue to
+     * work around a failed move. Flushing the temporary file before rename
+     * prevents a partially written replacement on an interrupted write. */
     private fun write(file: File, reports: List<Report>) {
         file.parentFile?.mkdirs()
-        if (reports.isEmpty()) { file.delete(); return }
+        if (reports.isEmpty()) {
+            Files.deleteIfExists(file.toPath())
+            return
+        }
         val array = JSONArray()
         reports.forEach { array.put(it.toJson()) }
         val temporary = File(file.parentFile, file.name + ".tmp")
-        temporary.writeText(array.toString())
-        if (!temporary.renameTo(file)) {
-            file.delete()
-            temporary.renameTo(file)
+        FileOutputStream(temporary).use { stream ->
+            stream.write(array.toString().toByteArray(Charsets.UTF_8))
+            stream.fd.sync()
         }
+        Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    }
+}
+
+/** Coalesce concurrent refreshes without losing an arrival during a round. */
+internal class SaveFlushGate {
+    private var active = false
+    private var another = false
+
+    @Synchronized fun start(): Boolean {
+        if (active) {
+            another = true
+            return false
+        }
+        active = true
+        return true
+    }
+
+    @Synchronized fun finishRound(): Boolean {
+        if (another) {
+            another = false
+            return true
+        }
+        active = false
+        return false
     }
 }

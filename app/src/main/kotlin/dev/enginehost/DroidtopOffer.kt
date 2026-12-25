@@ -43,7 +43,7 @@ object DroidtopOffer {
     /** Opens droidtop, or its releases page in the person's browser. */
     fun act(context: Context, offer: Offer) {
         val intent = if (offer == Offer.OPEN) {
-            context.packageManager.getLaunchIntentForPackage(DroidtopLink.DROIDTOP_PACKAGE)
+            TrustedCallers.preferredPackage(context.packageManager)?.let { context.packageManager.getLaunchIntentForPackage(it) }
         } else {
             Intent(Intent.ACTION_VIEW, Uri.parse(RELEASES))
         } ?: return

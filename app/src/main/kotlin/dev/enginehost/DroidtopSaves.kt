@@ -37,7 +37,7 @@ object DroidtopSaves {
     private const val WHERE_MS = 120_000L
 
     fun installed(context: Context): Boolean =
-        runCatching { context.packageManager.getPackageInfo(DroidtopLink.DROIDTOP_PACKAGE, 0) }.isSuccess
+        DroidtopLink.isInstalled(context)
 
     /**
      * [inlineJson] with droidtop's save folder for [gameFolder] added, when droidtop
@@ -45,7 +45,7 @@ object DroidtopSaves {
      * make ([callerPackage]) that names no `saveRoot` of its own. Blocks: off the main thread.
      */
     fun withDroidtopSaveRoot(context: Context, gameFolder: File, inlineJson: String?, callerPackage: String?): String? {
-        if (callerPackage == DroidtopLink.DROIDTOP_PACKAGE) return inlineJson
+        if (callerPackage != null && TrustedCallers.isDroidtop(context.packageManager, callerPackage)) return inlineJson
         val inline = inlineJson?.let { runCatching { JSONObject(it) }.getOrNull() }
         if (inlineJson != null && inline == null) return inlineJson
         if (inline?.has(SaveRoot.KEY) == true) return inlineJson
@@ -76,7 +76,7 @@ object DroidtopSaves {
         val app = context.applicationContext
         Async.run {
             runCatching {
-                SavesOutbox.add(outbox(app), SavesOutbox.Report(gameFolder.absolutePath, saveFolder, reason, endedAtMs), System.currentTimeMillis())
+                SavesOutbox.add(outbox(app), SavesOutbox.Report(gameFolder.absolutePath, saveFolder, reason, endedAtMs))
             }.onFailure { Log.w(TAG, "could not keep the save report for $saveFolder", it) }
             flush(app)
         }
@@ -85,33 +85,35 @@ object DroidtopSaves {
     /** Where reports wait until droidtop takes them. */
     fun outbox(context: Context): File = File(context.applicationContext.noBackupFilesDir, "droidtop-saves-outbox.json")
 
-    private val flushing = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val flushing = SaveFlushGate()
 
-    /**
-     * Sends every save report droidtop has not taken yet ([SavesOutbox]). Called after a game ends, when
-     * droidtop connects (DroidtopInterface) and when Enginehost starts. One at a time; knocks on droidtop's
-     * door only when something is waiting. Blocks: off the main thread.
-     */
+    /** Coalesce arrivals into another round; no report is lost because a
+     * slow Binder call was already in progress. Runs off the main thread. */
     fun flush(context: Context) {
         val app = context.applicationContext
-        if (!flushing.compareAndSet(false, true)) return
-        try {
-            val file = outbox(app)
-            if (SavesOutbox.pending(file).isEmpty()) return
-            if (!installed(app) || !ensureConnected(app)) {
-                Log.i(TAG, "droidtop is not connected; ${SavesOutbox.pending(file).size} save report(s) wait for it")
-                return
+        if (!flushing.start()) return
+        do {
+            try {
+                flushOnce(app)
+            } catch (error: Exception) {
+                Log.w(TAG, "could not send the save reports", error)
             }
-            val delivered = SavesOutbox.deliver(file, System.currentTimeMillis(), send = { report ->
-                DroidtopLink.call("saves", "report_changed", report.args())
-            }, log = { Log.i(TAG, it) })
-            val left = SavesOutbox.pending(file).size
-            Log.i(TAG, "told droidtop about $delivered save report(s)" + if (left > 0) "; $left wait for it" else "")
-        } catch (error: Exception) {
-            Log.w(TAG, "could not send the save reports", error)
-        } finally {
-            flushing.set(false)
+        } while (flushing.finishRound())
+    }
+
+    private fun flushOnce(app: Context) {
+        val file = outbox(app)
+        val waiting = SavesOutbox.pending(file)
+        if (waiting.isEmpty()) return
+        if (!ensureConnected(app)) {
+            Log.i(TAG, "OniiDroid is not connected; ${waiting.size} save report(s) wait for it")
+            return
         }
+        val delivered = SavesOutbox.deliver(file, send = { report ->
+            DroidtopLink.call("saves", "report_changed", report.args())
+        }, log = { Log.i(TAG, it) })
+        val left = SavesOutbox.pending(file).size
+        Log.i(TAG, "told OniiDroid about $delivered save report(s)" + if (left > 0) "; $left wait for it" else "")
     }
 
     /**
@@ -126,7 +128,9 @@ object DroidtopSaves {
         Async.run {
             // Reports a game left while droidtop was away go first; sending them knocks if need be.
             runCatching { flush(app) }
-            runCatching { if (installed(app) && !DroidtopLink.isConnected()) knock(app) }
+            runCatching { TrustedCallers.preferredPackage(app.packageManager)?.let {
+                if (!DroidtopLink.isConnected(it)) knock(app, it)
+            } }
         }
     }
 
@@ -135,14 +139,15 @@ object DroidtopSaves {
      * this app's service and hands one over). False when none came in time.
      */
     fun ensureConnected(context: Context): Boolean {
-        if (DroidtopLink.isConnected()) return true
-        if (!knock(context)) return false
-        // droidtop binds back and hands a broker over; its arrival wakes this (mytop-project/tracker#768: a 100 ms poll before).
-        return DroidtopLink.awaitConnected(CONNECT_MS)
+        val packageName = TrustedCallers.preferredPackage(context.packageManager) ?: return false
+        if (DroidtopLink.isConnected(packageName)) return true
+        if (!knock(context, packageName)) return false
+        // Only the authenticated selected package's broker arrival completes this wait.
+        return DroidtopLink.awaitConnected(CONNECT_MS, packageName)
     }
 
     /** droidtop's door (`IAppInterfaceDoor.knock`): it carries no data; droidtop decides whether to bind back. */
-    private fun knock(context: Context): Boolean {
+    private fun knock(context: Context, packageName: String): Boolean {
         val connected = CountDownLatch(1)
         var door: IBinder? = null
         val connection = object : ServiceConnection {
@@ -152,7 +157,7 @@ object DroidtopSaves {
             }
             override fun onServiceDisconnected(name: ComponentName?) {}
         }
-        val intent = Intent(DOOR_ACTION).setPackage(DroidtopLink.DROIDTOP_PACKAGE)
+        val intent = Intent(DOOR_ACTION).setPackage(packageName)
         val bound = runCatching { context.bindService(intent, connection, Context.BIND_AUTO_CREATE) }.getOrDefault(false)
         if (!bound) return false
         return try {
