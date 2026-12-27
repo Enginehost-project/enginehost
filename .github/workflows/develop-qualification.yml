@@ -1,5 +1,13 @@
 name: Enginehost source qualification
 on:
+  workflow_call:
+    inputs:
+      source_ref:
+        type: string
+        required: true
+      source_sha:
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       source_ref:
