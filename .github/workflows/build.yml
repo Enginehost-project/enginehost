@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    if: github.ref != 'refs/heads/develop'
+    if: github.ref == 'refs/heads/unstable' || github.ref == 'refs/heads/testing' || github.ref == 'refs/heads/stable'
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.version.outputs.name }}
