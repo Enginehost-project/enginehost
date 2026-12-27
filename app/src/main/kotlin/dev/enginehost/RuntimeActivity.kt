@@ -303,13 +303,9 @@ class RuntimeActivity : FragmentActivity() {
         LoadingCover.lift()
         pendingRequiredFile = engineRequiredFile
         Sheet(this)
-            .title("This game requires a patch")
-            .message(
-                "This game's data is packed in a form the engine can't read on its own. " +
-                    "If you have the compatibility patch for it, choose the file and " +
-                    "Enginehost will put it in place.",
-            )
-            .choice("Choose file") {
+            .title(getString(R.string.patch_prompt_title))
+            .message(getString(R.string.patch_prompt_message))
+            .choice(getString(R.string.patch_prompt_choose_file)) {
                 runCatching {
                     startActivityForResult(
                         Intent(Intent.ACTION_OPEN_DOCUMENT)
@@ -339,13 +335,13 @@ class RuntimeActivity : FragmentActivity() {
         if (folder == null) { finish(); return }
         val installed = PatchSupply.install(this, picked, folder, pendingRequiredFile)
         if (!installed) {
-            failAndFinish("Couldn't use that file as a patch for this game")
+            failAndFinish(getString(R.string.patch_install_rejected))
             return
         }
         // Relaunch cleanly rather than resuming a half-started engine:
         // the module already failed once and its native state is not
         // guaranteed to be re-entrant.
-        Toast.makeText(this, "Patch installed - restarting", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, R.string.patch_installed_restarting, Toast.LENGTH_SHORT).show()
         startActivity(intent)
         finish()
     }

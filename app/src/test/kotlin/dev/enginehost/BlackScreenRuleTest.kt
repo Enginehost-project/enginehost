@@ -1,10 +1,54 @@
 package dev.enginehost
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BlackScreenRuleTest {
+    @Test
+    fun presplashFollowsProgressForSixtySecondsWithoutABlackScreenQuestion() {
+        val startedAt = 1_000L
+        LoadingProgress.reset()
+        try {
+            assertEquals(0f, LoadingProgress.fraction)
+            for (second in 1..60) {
+                val now = startedAt + second * 1_000L
+                val fraction = second / 60f
+                LoadingProgress.report(fraction, now)
+                assertEquals(fraction, LoadingProgress.fraction)
+                assertEquals(now, LoadingProgress.reportedAt)
+                assertFalse(
+                    "asked at ${second}s",
+                    BlackScreenRule.shouldAsk(
+                        now, startedAt, LoadingProgress.reportedAt,
+                        ownPictureShown = true,
+                        firstLaunch = false,
+                        midLoad = BlackScreenRule.midLoad(LoadingProgress.reportedAt, LoadingProgress.fraction),
+                    ),
+                )
+            }
+
+            val completedAt = LoadingProgress.reportedAt
+            val midLoad = BlackScreenRule.midLoad(completedAt, LoadingProgress.fraction)
+            assertFalse(midLoad)
+            assertFalse(
+                BlackScreenRule.shouldAsk(
+                    completedAt + 44_999L, startedAt, completedAt,
+                    ownPictureShown = false, firstLaunch = false, midLoad = midLoad,
+                ),
+            )
+            assertTrue(
+                BlackScreenRule.shouldAsk(
+                    completedAt + 45_000L, startedAt, completedAt,
+                    ownPictureShown = false, firstLaunch = false, midLoad = midLoad,
+                ),
+            )
+        } finally {
+            LoadingProgress.reset()
+        }
+    }
+
     @Test
     fun anEngineThatReportsProgressForSixtySecondsIsNeverAsked() {
         // A fake engine: its loading picture lifted at once, a progress report every second for 60 s.
