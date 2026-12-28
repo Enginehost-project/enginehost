@@ -61,6 +61,8 @@ public final class GameWebView {
         GameWebView game = new GameWebView(session, tag, server, storage);
 
         WebView webView = new WebView(session.host().context());
+        // Local game origins are not a credential relying party. Never expose a game's HTML fields to Autofill.
+        webView.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(options.optBoolean("javaScript", true));
         settings.setDomStorageEnabled(true); // sessionStorage; saves go through the bridge

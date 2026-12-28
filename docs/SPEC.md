@@ -318,6 +318,8 @@ A game's options can still choose Android: `"platform": "android"`.
 The owner, 2026-10-23: "Enginehost should parse the link type (safely), and then OFFER to open
 it. A discord link gets offered to discord, etc" (mytop-project/tracker#635).
 
+**Credential boundary** (owner, 2026-12-28: "fully integrated all login screens we can hook, passkey support too"). A hosted game's WebView serves a game, not a verified account relying party. Its HTML fields are excluded from Android Autofill, as is the translator's masked provider API key (which is not an account password). External sign-in links remain user-confirmed browser links; the browser and actual service decide whether a passkey is available. No system password or passkey material is passed to a game, plugin or storage bridge.
+
 A core never opens a link itself. Every engine's own route goes to `EngineHost.openLink(url)`:
 SDL `openURL`, Godot `OS.shell_open`, Ren'Py `webbrowser` and `renpy.open_url`, KiriKiri
 `shellExecute`, Ruffle `navigateToURL`, and a WebView's external navigation and `window.open`.

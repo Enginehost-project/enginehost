@@ -830,7 +830,11 @@ class EnginehostSettingsActivity : EnginehostActivity() {
             setHint(hint)
             setSingleLine()
             setText(value)
-            if (secret) inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            if (secret) {
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                // This is a provider API key, not an account password.
+                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            }
         }
         val endpoint = field(R.string.translator_endpoint_hint, text.translatorEndpoint)
         val model = field(R.string.translator_model_hint, text.translatorModel)
