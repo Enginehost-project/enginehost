@@ -76,7 +76,8 @@ class RuntimeShutdownTest {
         // Synthetic child only, no Android device or user process touched.
         val process = ProcessBuilder("/bin/sleep", "30").start()
         try {
-            val pid = process.pid().toInt()
+            // Unit tests execute on the host JDK, while Android's test bootclasspath lacks the Java 9 pid method.
+            val pid = (java.lang.Process::class.java.getMethod("pid").invoke(process) as Number).toInt()
             assertFalse(RuntimeShutdown.provenStopped(setOf(pid), { emptySet() }, { !process.isAlive }))
             process.destroyForcibly()
             assertTrue(process.waitFor(5, TimeUnit.SECONDS))
