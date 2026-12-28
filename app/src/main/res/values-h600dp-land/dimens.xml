@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        Tall landscape windows retain the ordinary presentation roles.
+    -->
+    <dimen name="eh_screen_padding_h">20dp</dimen>
+    <dimen name="eh_screen_padding_v">10dp</dimen>
+    <dimen name="eh_card_padding_h">14dp</dimen>
+    <dimen name="eh_card_padding_v">9dp</dimen>
+    <dimen name="eh_screen_title_text">32sp</dimen>
+    <dimen name="eh_item_title_text">18sp</dimen>
+    <dimen name="eh_body_text">18sp</dimen>
+    <dimen name="eh_row_height">56dp</dimen>
+    <dimen name="eh_row_padding_v">10dp</dimen>
+    <dimen name="eh_chrome_padding_v">4dp</dimen>
+    <dimen name="eh_settings_section_gap">24dp</dimen>
+    <dimen name="eh_settings_heading_gap">8dp</dimen>
+</resources>

@@ -1,12 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!--
-        Landscape is the handheld's normal orientation, and height is the axis
-        it runs out of. Only the vertical density tokens shrink; touch targets
-        and horizontal padding are unchanged.
-    -->
-    <dimen name="eh_screen_padding_h">20dp</dimen>
-    <dimen name="eh_screen_padding_v">10dp</dimen>
+    <!-- Short landscape windows spend fewer pixels on chrome and row padding.
+         Touch targets remain 48dp; text remains sp and follows font scaling.
+         The h600dp-land variant restores ordinary roles for taller displays. -->
+    <dimen name="eh_screen_padding_h">16dp</dimen>
+    <dimen name="eh_screen_padding_v">8dp</dimen>
     <dimen name="eh_card_padding_h">14dp</dimen>
-    <dimen name="eh_card_padding_v">9dp</dimen>
+    <dimen name="eh_card_padding_v">8dp</dimen>
+    <dimen name="eh_screen_title_text">26sp</dimen>
+    <dimen name="eh_item_title_text">16sp</dimen>
+    <dimen name="eh_body_text">16sp</dimen>
+    <dimen name="eh_row_height">48dp</dimen>
+    <dimen name="eh_row_padding_v">6dp</dimen>
+    <dimen name="eh_chrome_padding_v">0dp</dimen>
+    <dimen name="eh_settings_section_gap">12dp</dimen>
+    <dimen name="eh_settings_heading_gap">6dp</dimen>
 </resources>

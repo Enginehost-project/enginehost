@@ -6,15 +6,15 @@ import android.content.Intent
 import android.net.Uri
 
 /**
- * The one line that tells Enginehost's people about droidtop (mytop-project/tracker#755): on the
- * empty library and on Settings > About, "Get droidtop from GitHub" or, when droidtop is
- * installed, "Open droidtop". Never a pop-up, never at launch, never during a game. Settings >
- * About's "Suggest droidtop" turns it off for good; while it is off, nothing here runs, not even
+ * The one line that tells Enginehost's people about OniiDroid (mytop-project/tracker#755): on the
+ * empty library and on Settings > About, "Get OniiDroid from GitHub" or, when droidtop is
+ * installed, "Open OniiDroid". Never a pop-up, never at launch, never during a game. Settings >
+ * About's "Suggest OniiDroid" turns it off for good; while it is off, nothing here runs, not even
  * the check for droidtop (docs/SPEC.md "droidtop, suggested once").
  */
 object DroidtopOffer {
-    /** droidtop's builds, the source the line names. droidtop-platforms' other sources join it under #754. */
-    const val RELEASES = "https://github.com/mytop-project/droidtop/releases"
+    /** OniiDroid's actual release page; the offer keeps the existing stored preference. */
+    const val RELEASES = "https://github.com/mytop-project/oniidroid/releases"
 
     private const val PREFERENCES = "droidtop-offer"
     private const val KEY_SHOWN = "shown"

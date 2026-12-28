@@ -2,6 +2,7 @@ package dev.enginehost
 
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
@@ -26,7 +27,8 @@ object DestinationBar {
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(ContextCompat.getColor(context, R.color.eh_surface))
             val h = res.getDimensionPixelSize(R.dimen.eh_screen_padding_h)
-            setPadding(h, gap, h, gap)
+            val vertical = res.getDimensionPixelSize(R.dimen.eh_chrome_padding_v)
+            setPadding(h, vertical, h, vertical)
         }
         bar.addView(shoulder(context, "L1") { onPick(Destinations.neighbour(current, -1)) })
         Destination.entries.forEach { destination ->
@@ -89,6 +91,7 @@ object DestinationBar {
                 setTextAppearance(R.style.TextAppearance_Enginehost_Caption)
                 setTextColor(ink)
                 maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
                 setPadding(space, 0, 0, 0)
             },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT),

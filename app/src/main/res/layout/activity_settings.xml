@@ -5,11 +5,14 @@
     and the app itself.
 -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/settingsScroll"
+    android:fillViewport="true"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:scrollbars="none">
+    android:scrollbars="vertical">
 
     <LinearLayout
+        android:id="@+id/settingsContents"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
@@ -19,6 +22,7 @@
         android:paddingBottom="@dimen/eh_screen_padding_v">
 
         <LinearLayout
+            android:id="@+id/settingsHeader"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
@@ -47,18 +51,20 @@
         </LinearLayout>
 
         <TextView
+            android:id="@+id/settingsStorageHeading"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/eh_space_l"
+            android:layout_marginTop="@dimen/eh_settings_section_gap"
             android:layout_marginStart="12dp"
             android:text="@string/save_location"
             android:textAppearance="@style/TextAppearance.Enginehost.SectionTitle" />
 
         <LinearLayout
+            android:id="@+id/settingsStorageCard"
             style="@style/Widget.Enginehost.Card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/eh_space_s"
+            android:layout_marginTop="@dimen/eh_settings_heading_gap"
             android:paddingLeft="4dp"
             android:paddingRight="4dp"
             android:paddingTop="4dp"
@@ -161,18 +167,20 @@
         </LinearLayout>
 
         <TextView
+            android:id="@+id/settingsUpdatesHeading"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/eh_space_l"
+            android:layout_marginTop="@dimen/eh_settings_section_gap"
             android:layout_marginStart="12dp"
             android:text="@string/updates_section"
             android:textAppearance="@style/TextAppearance.Enginehost.SectionTitle" />
 
         <LinearLayout
+            android:id="@+id/settingsUpdatesCard"
             style="@style/Widget.Enginehost.Card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/eh_space_s"
+            android:layout_marginTop="@dimen/eh_settings_heading_gap"
             android:paddingLeft="4dp"
             android:paddingRight="4dp"
             android:paddingTop="4dp"
@@ -296,18 +304,20 @@
         </LinearLayout>
 
         <TextView
+            android:id="@+id/settingsAppearanceHeading"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/eh_space_l"
+            android:layout_marginTop="@dimen/eh_settings_section_gap"
             android:layout_marginStart="12dp"
             android:text="@string/appearance_section"
             android:textAppearance="@style/TextAppearance.Enginehost.SectionTitle" />
 
         <LinearLayout
+            android:id="@+id/settingsAppearanceCard"
             style="@style/Widget.Enginehost.Card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/eh_space_s"
+            android:layout_marginTop="@dimen/eh_settings_heading_gap"
             android:paddingLeft="4dp"
             android:paddingRight="4dp"
             android:paddingTop="4dp"
@@ -353,18 +363,20 @@
         </LinearLayout>
 
         <TextView
+            android:id="@+id/settingsLaunchAccessHeading"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/eh_space_l"
+            android:layout_marginTop="@dimen/eh_settings_section_gap"
             android:layout_marginStart="12dp"
             android:text="@string/launch_access_section"
             android:textAppearance="@style/TextAppearance.Enginehost.SectionTitle" />
 
         <LinearLayout
+            android:id="@+id/settingsLaunchAccessCard"
             style="@style/Widget.Enginehost.Card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/eh_space_s"
+            android:layout_marginTop="@dimen/eh_settings_heading_gap"
             android:paddingLeft="4dp"
             android:paddingRight="4dp"
             android:paddingTop="4dp"
@@ -410,18 +422,20 @@
         </LinearLayout>
 
         <TextView
+            android:id="@+id/settingsTextServicesHeading"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/eh_space_l"
+            android:layout_marginTop="@dimen/eh_settings_section_gap"
             android:layout_marginStart="12dp"
             android:text="@string/text_services_section"
             android:textAppearance="@style/TextAppearance.Enginehost.SectionTitle" />
 
         <LinearLayout
+            android:id="@+id/settingsTextServicesCard"
             style="@style/Widget.Enginehost.Card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/eh_space_s"
+            android:layout_marginTop="@dimen/eh_settings_heading_gap"
             android:paddingLeft="4dp"
             android:paddingRight="4dp"
             android:paddingTop="4dp"
@@ -680,18 +694,20 @@
         </LinearLayout>
 
         <TextView
+            android:id="@+id/settingsAboutHeading"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/eh_space_l"
+            android:layout_marginTop="@dimen/eh_settings_section_gap"
             android:layout_marginStart="12dp"
             android:text="@string/settings_about"
             android:textAppearance="@style/TextAppearance.Enginehost.SectionTitle" />
 
         <LinearLayout
+            android:id="@+id/settingsAboutCard"
             style="@style/Widget.Enginehost.Card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/eh_space_s"
+            android:layout_marginTop="@dimen/eh_settings_heading_gap"
             android:paddingLeft="4dp"
             android:paddingRight="4dp"
             android:paddingTop="4dp"

@@ -12,6 +12,12 @@ package dev.enginehost
 object SizeClass {
     const val EXPANDED_MIN_DP = 840
 
+    /** A wide settings window uses a category rail and one complete detail pane. */
+    fun settingsCategories(widthDp: Int): Boolean = widthDp >= 600
+
+    /** Leave most of the real window for the detail pane, not the category rail. */
+    fun settingsRailWidthDp(widthDp: Int): Int = (widthDp * 0.30f).toInt().coerceIn(180, 252)
+
     /** Under this height a window is short: Home shows one shelf instead of two. */
     const val SHORT_HEIGHT_DP = 480
 

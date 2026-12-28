@@ -813,7 +813,20 @@ only to the local log, marked unsent. What a report holds is docs/stats-schema.m
 - **Aggregates need 10 ratings.** Below that, the picker shows nothing for the model.
 - **Waiting on the server (#364):** where the endpoint runs and how long raw reports are kept.
 
-## droidtop, suggested once (decided 2026-10-29, mytop-project/tracker#755)
+## Handheld settings density and navigation
+
+Enginehost's presentation follows the actual Android window dimensions and font scaling. Short landscape
+windows use 26sp screen titles, 16sp item/body roles, 48dp minimum rows and tighter padding; ordinary portrait
+and taller (600dp+) landscape windows retain the regular roles. Touch controls never shrink under 48dp,
+and game rendering, controller input scaling, package identity and system display settings do not change.
+
+Settings has one layout and existing settings handlers. At 600dp+ width the same views are mounted in a
+controller- and touch-selectable category rail with a single scrolling details pane: storage, updates,
+appearance, launch access, text services, privacy when the existing statistics capability is enabled, and
+about. The selected category survives recreation. Narrow windows show the normal scrolling list. A
+Home app-update entry opens About in the category layout. No setting state or permission policy is duplicated.
+
+## OniiDroid, suggested once (decided 2026-10-29, mytop-project/tracker#755)
 
 The owner, 2026-10-29: "Can also cross-advertise droidtop in enginehost". droidtop offers
 Enginehost from its side (#754); Enginehost offers droidtop where it helps, without nagging
@@ -821,16 +834,16 @@ Enginehost from its side (#754); Enginehost offers droidtop where it helps, with
 
 - **Where:** one line, in two places only. The empty library's first-run steps show it under
   "Add a folder of games" and "Install a core", and Settings > About has a row for it. The line
-  says what droidtop does for the person ("droidtop keeps every game on this device in one
+  says what OniiDroid does for the person ("OniiDroid keeps every game on this device in one
   library, these engine games among them, and starts each in the right app"). Its action names
-  the source: "Get droidtop from GitHub" opens droidtop's releases page in the browser.
+  the source: "Get OniiDroid from GitHub" opens OniiDroid's releases page in the browser.
   Sources droidtop-platforms lists for droidtop under #754 join it there.
 - **Installed:** when droidtop is installed and signed with its pinned certificate
   (`DroidtopLink.isInstalled`, the check droidtop's calls already pass), the action is "Open
-  droidtop" and opens it. An app that only took droidtop's package name gets "Get" instead.
+  OniiDroid" and opens it. An app that only took droidtop's package name gets "Get" instead.
   Both screens check again whenever they come to the front.
 - **Never** a pop-up, never at launch, never during a game.
-- **For good:** Settings > About's "Suggest droidtop" switch, on until turned off, removes the
+- **For good:** Settings > About's "Suggest OniiDroid" switch, on until turned off, removes the
   line from both places. While it is off nothing runs for it, not even the check for droidtop
   (DESIGN-LANGUAGE.md: a disabled feature runs no code), and turning it back on is the only way
   it returns.

@@ -24,8 +24,11 @@ class EnginehostSettingsActivity : EnginehostActivity() {
     override val destination = Destination.SETTINGS
 
     /** The first setting. */
+    private var sections: SettingsSectionHost? = null
+    private var lastSection = "storage"
+
     override fun primaryAction(): View? =
-        findViewById(R.id.saveRootRow)
+        sections?.activeGroup?.let(::firstSelectable) ?: findViewById(R.id.saveRootRow)
 
     private lateinit var store: SaveLocationStore
     private lateinit var location: TextView
@@ -55,7 +58,13 @@ class EnginehostSettingsActivity : EnginehostActivity() {
         browserStartStore = GameBrowserStartStore(this)
         updateCheck = PluginUpdateCheck(this)
         tokenStore = GithubTokenStore(this)
-        setContentView(R.layout.activity_settings)
+        val content = layoutInflater.inflate(R.layout.activity_settings, null) as android.widget.ScrollView
+        val initialSection = savedInstanceState?.getString("settings-section")
+            ?: if (intent.getBooleanExtra(EXTRA_APP_UPDATE, false)) "about" else "storage"
+        lastSection = initialSection
+        sections = SettingsSectionHost.create(this, content, initialSection)
+        sections?.setPrivacyAvailable(SharedStats.enabled())
+        setContentView(sections?.root ?: content)
         wireBackButton()
         location = findViewById(R.id.saveLocationValue)
         engineSaveRows = findViewById(R.id.engineSaveRows)
@@ -391,6 +400,7 @@ class EnginehostSettingsActivity : EnginehostActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_ENGINE_FOLDER_TARGET, engineFolderTarget)
+        outState.putString("settings-section", sections?.selected ?: lastSection)
     }
 
     @Deprecated("Uses the platform folder picker result API available at the app's minimum SDK")
@@ -810,6 +820,7 @@ class EnginehostSettingsActivity : EnginehostActivity() {
         val enabled = SharedStats.enabled()
         val consent = SharedStats.consent(this)
         findViewById<View>(R.id.privacySection).visibility = if (enabled) View.VISIBLE else View.GONE
+        sections?.setPrivacyAvailable(enabled)
         findViewById<View>(R.id.rateModelsRow).visibility =
             if (enabled && consent == SharedStats.Consent.SHARED) View.VISIBLE else View.GONE
         showingStats = true

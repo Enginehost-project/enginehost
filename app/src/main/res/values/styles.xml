@@ -8,7 +8,7 @@
     -->
 
     <style name="TextAppearance.Enginehost.ScreenTitle" parent="TextAppearance.AppCompat">
-        <item name="android:textSize">32sp</item>
+        <item name="android:textSize">@dimen/eh_screen_title_text</item>
         <item name="android:textStyle">bold</item>
         <item name="android:textColor">@color/eh_text_primary</item>
     </style>
@@ -22,13 +22,13 @@
     </style>
 
     <style name="TextAppearance.Enginehost.ItemTitle" parent="TextAppearance.AppCompat">
-        <item name="android:textSize">18sp</item>
+        <item name="android:textSize">@dimen/eh_item_title_text</item>
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:textColor">@color/eh_text_primary</item>
     </style>
 
     <style name="TextAppearance.Enginehost.Body" parent="TextAppearance.AppCompat">
-        <item name="android:textSize">18sp</item>
+        <item name="android:textSize">@dimen/eh_body_text</item>
         <item name="android:textColor">@color/eh_text_primary</item>
     </style>
 
@@ -128,8 +128,8 @@
         <item name="android:minHeight">@dimen/eh_row_height</item>
         <item name="android:paddingLeft">12dp</item>
         <item name="android:paddingRight">12dp</item>
-        <item name="android:paddingTop">10dp</item>
-        <item name="android:paddingBottom">10dp</item>
+        <item name="android:paddingTop">@dimen/eh_row_padding_v</item>
+        <item name="android:paddingBottom">@dimen/eh_row_padding_v</item>
         <item name="android:focusable">true</item>
         <item name="android:clickable">true</item>
     </style>

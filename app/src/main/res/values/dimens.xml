@@ -13,6 +13,12 @@
     <dimen name="eh_focus_stroke">3dp</dimen>
     <dimen name="eh_icon">22dp</dimen>
     <dimen name="eh_row_height">56dp</dimen>
+    <!-- Presentation roles use sp so Android accessibility font scaling is preserved. -->
+    <dimen name="eh_screen_title_text">32sp</dimen>
+    <dimen name="eh_item_title_text">18sp</dimen>
+    <dimen name="eh_body_text">18sp</dimen>
+    <dimen name="eh_row_padding_v">10dp</dimen>
+    <dimen name="eh_chrome_padding_v">4dp</dimen>
 
     <!--
         Density tokens. Portrait runs out of width, landscape runs out of
@@ -48,4 +54,6 @@
     <!-- A game's picture on a library row (mytop-project/tracker#240). -->
     <dimen name="eh_row_art">56dp</dimen>
     <dimen name="eh_shelf_art">112dp</dimen>
+    <dimen name="eh_settings_section_gap">24dp</dimen>
+    <dimen name="eh_settings_heading_gap">8dp</dimen>
 </resources>
