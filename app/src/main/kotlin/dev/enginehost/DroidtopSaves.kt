@@ -24,7 +24,8 @@ import java.util.concurrent.TimeUnit
  * (`saveRoot`, `savesSynced`: the one mechanism a caller's save folder already has).
  * After any game ends it tells droidtop with `saves report_changed`, kept until droidtop takes it
  * ([SavesOutbox], mytop-project/tracker#885).
- * Without droidtop installed, or with no answer, nothing waits and nothing changes.
+ * Without droidtop installed, or with no answer, legacy games retain their existing behavior.
+ * A game previously admitted to negotiated prelaunch requires a fresh response.
  */
 object DroidtopSaves {
     private const val TAG = "EnginehostDroidtop"
@@ -40,29 +41,32 @@ object DroidtopSaves {
         DroidtopLink.isInstalled(context)
 
     /**
-     * [inlineJson] with droidtop's save folder for [gameFolder] added, when droidtop
-     * keeps one; else [inlineJson] unchanged. Only for a launch droidtop did not
+     * Admission and [inlineJson] with droidtop's save folder for [gameFolder] added,
+     * when droidtop keeps one; else [inlineJson] unchanged or a blocked managed launch. Only for a launch droidtop did not
      * make ([callerPackage]) that names no `saveRoot` of its own. Blocks: off the main thread.
      */
-    fun withDroidtopSaveRoot(context: Context, gameFolder: File, inlineJson: String?, callerPackage: String?): String? {
-        if (callerPackage != null && TrustedCallers.isDroidtop(context.packageManager, callerPackage)) return inlineJson
+    internal fun withDroidtopSaveRoot(context: Context, gameFolder: File, inlineJson: String?, callerPackage: String?): SavePrelaunch.Result {
+        if (callerPackage != null && TrustedCallers.isDroidtop(context.packageManager, callerPackage))
+            return SavePrelaunch.Result.Proceed(inlineJson)
         val inline = inlineJson?.let { runCatching { JSONObject(it) }.getOrNull() }
-        if (inlineJson != null && inline == null) return inlineJson
-        if (inline?.has(SaveRoot.KEY) == true) return inlineJson
-        if (!installed(context) || !ensureConnected(context)) return inlineJson
-        val reply = withDeadline(WHERE_MS) {
-            DroidtopLink.call("saves", "where", JSONObject().put("path", gameFolder.absolutePath))
-        } ?: return inlineJson.also { Log.i(TAG, "droidtop gave no save folder in time; the game saves in Enginehost's own") }
-        val data = reply.takeIf { it.optBoolean("ok") }?.optJSONObject("data") ?: return inlineJson
-        if (!data.optBoolean("known")) return inlineJson
-        val synced = data.optBoolean("synced", false)
-        val root = data.optString("saveRoot").takeIf { !data.isNull("saveRoot") && it.isNotBlank() }
-        if (root == null && !synced) return inlineJson
-        val merged = inline ?: JSONObject()
-        root?.let { merged.put(SaveRoot.KEY, it) }
-        if (synced) merged.put(SaveRoot.SYNCED_KEY, true)
-        Log.i(TAG, "droidtop keeps this game's saves" + (root?.let { " in $it" } ?: "") + if (synced) " (synced)" else "")
-        return merged.toString()
+        if (inlineJson != null && inline == null) return SavePrelaunch.Result.Proceed(inlineJson)
+        if (inline?.has(SaveRoot.KEY) == true) return SavePrelaunch.Result.Proceed(inlineJson)
+        val prefs = context.getSharedPreferences("save-prelaunch-v1", Context.MODE_PRIVATE)
+        val key = gameFolder.canonicalPath
+        val managed = prefs.getBoolean(key, false)
+        val reply = if (installed(context) && ensureConnected(context)) withDeadline(WHERE_MS) {
+            DroidtopLink.call("saves", "where", JSONObject().put("path", gameFolder.absolutePath).put(SavePrelaunch.VERSION, 1))
+        } else null
+        val result = SavePrelaunch.resolve(inlineJson, reply, managed)
+        val remember = when (result) {
+            is SavePrelaunch.Result.Proceed -> result.managed
+            is SavePrelaunch.Result.Block -> true.takeIf { result.rememberManaged }
+        }
+        if (remember != null && remember != managed) {
+            // Persist before proceeding so a later interrupted launch cannot silently downgrade.
+            if (!prefs.edit().putBoolean(key, remember).commit()) return SavePrelaunch.Result.Block()
+        }
+        return result
     }
 
     /**

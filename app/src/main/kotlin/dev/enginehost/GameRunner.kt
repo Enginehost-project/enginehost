@@ -73,6 +73,7 @@ object GameRunner {
         inlineJson: String? = null,
         autoInstallPlugin: Boolean = false,
         testing: Boolean = false,
+        pendingInlineJson: String? = inlineJson,
     ): Plan {
         val read = when (val step = readConfig(context, gameFolder, inlineJson, testing)) {
             is ConfigRead.Stop -> return step.plan
@@ -92,7 +93,11 @@ object GameRunner {
         // abstraction: the engine uses it as is and adds no folder inside it
         // (owner, 2026-10-18). An engine that saves beside the game keeps doing so.
         val besideTheGame = SaveFolders.placeOf(config.engine, config.engineContext) == SaveFolders.Place.BESIDE_THE_GAME
+        val required = SaveRoot.required(inlineJson)
         val rootCheck = SaveRoot.check(inlineJson)
+        if (required && (besideTheGame || rootCheck !is SaveRoot.Check.Taken)) {
+            return Plan.Failure(context.getString(R.string.launch_save_sync_not_ready), retry = true)
+        }
         // A caller that syncs this game's saves must never see them go to the
         // person's default location: when its folder is not taken, the game
         // gets a folder of its own in the person's location, used the same
@@ -128,17 +133,17 @@ object GameRunner {
             )?.let {
                 // Installed, but too old to start: said plainly, with the way to
                 // a build that does. The game resumes once one is installed.
-                val requestId = PendingPluginLaunchStore(context).save(gameFolder, inlineJson, testing)
+                val requestId = PendingPluginLaunchStore(context).save(gameFolder, pendingInlineJson, testing)
                 return Plan.Failure(
                     context.getString(R.string.launch_engine_stale), retry = false,
                     fix = catalogFor(context, gameFolder, launchJson, autoInstallPlugin, requestId), fixLabel = R.string.launch_update_engine,
                 )
             }
-            val requestId = PendingPluginLaunchStore(context).save(gameFolder, inlineJson, testing)
+            val requestId = PendingPluginLaunchStore(context).save(gameFolder, pendingInlineJson, testing)
             return Plan.Detour(catalogFor(context, gameFolder, launchJson, autoInstallPlugin, requestId))
         }
         if (!PluginTrustStore(context).isApproved(resolved.plugin)) {
-            val requestId = PendingPluginLaunchStore(context).save(gameFolder, inlineJson, testing)
+            val requestId = PendingPluginLaunchStore(context).save(gameFolder, pendingInlineJson, testing)
             return Plan.Detour(
                 Intent(context, PluginTrustActivity::class.java)
                     .putExtra(PluginTrustActivity.EXTRA_BUNDLE, resolved.plugin.bundleId)

@@ -387,6 +387,23 @@ without it, none of this runs and nothing waits for it.
   saves down first, and may ask the person about a conflict, so the launch
   screen waits up to two minutes. With no answer, or `known: false`, the game
   saves in Enginehost's own layout, as without droidtop.
+  - Optional negotiated **prelaunch v1**: a requesting Enginehost includes
+    `prelaunchVersion: 1` in the same `where` arguments. A supporting broker
+    returns that integer and `prelaunchStatus` in its successful data reply.
+    `ready` requires `known: true` and the exact existing, writable shared
+    `saveRoot`; `blocked` means do not start (such as conflict, unavailable
+    mount, or incomplete sync). `unmanaged` with `known: true` explicitly releases managed
+    admission. Unknown versions/statuses and malformed ready replies block.
+    Enginehost remembers managed admission per canonical game folder so a
+    subsequent timeout, unavailable broker, or legacy reply cannot silently
+    downgrade it. A ready reply requires a usable existing root and will not
+    create one or choose a fallback, nor run an engine that saves beside the
+    game. Pending core-install/approval launches keep the original request
+    so the broker is asked again rather than reusing the old ready response.
+    Older brokers sending no version keep legacy behavior for games never
+    admitted to the new mode. A broker must implement the actual prelaunch
+    sync before replying ready; this extension alone is not a paired-sync
+    implementation.
 - **After any game ends**, Enginehost tells droidtop with `saves report_changed
   {path, saveFolder, reason, endedAtMs}`, `saveFolder` being what `GAME_ENDED`
   would name. A game droidtop launched gets both: droidtop treats the report as

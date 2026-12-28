@@ -234,11 +234,12 @@ class LaunchActivity : EnginehostActivity() {
             // Saves go where droidtop keeps them, whoever started the game (mytop-project/tracker#547):
             // asked before planning, and merged in as the caller's own saveRoot would be.
             val started = SystemClock.elapsedRealtime()
-            val withSaves = runCatching {
-                DroidtopSaves.withDroidtopSaveRoot(this, gameFolder, inlineJson, intent.getStringExtra(EXTRA_CALLER_KEY))
-            }.getOrDefault(inlineJson)
+            val withSaves = DroidtopSaves.withDroidtopSaveRoot(this, gameFolder, inlineJson, intent.getStringExtra(EXTRA_CALLER_KEY))
             val asked = SystemClock.elapsedRealtime()
-            val plan = GameRunner.plan(this, gameFolder, withSaves, autoInstall, testing)
+            val plan = when (withSaves) {
+                is SavePrelaunch.Result.Block -> GameRunner.Plan.Failure(getString(R.string.launch_save_sync_not_ready), retry = true)
+                is SavePrelaunch.Result.Proceed -> GameRunner.plan(this, gameFolder, withSaves.inlineJson, autoInstall, testing, inlineJson)
+            }
             // Which half of the wait between Play and the plan is slow, on the device that has it
             // (23 s for a wrapped game on a card, mytop-project/tracker#636): droidtop's save folder, or
             // the plan itself (detection lists the folder four levels deep, plugins resolve).

@@ -21,6 +21,12 @@ object SaveRoot {
      */
     const val SYNCED_KEY = "savesSynced"
 
+    /** A negotiated prelaunch root must already exist; never create or fall back. */
+    const val REQUIRED_KEY = "saveRootRequired"
+
+    fun required(inlineJson: String?): Boolean =
+        inlineJson?.let { runCatching { JSONObject(it).opt(REQUIRED_KEY) == true }.getOrNull() } == true
+
     /** Why a `saveRoot` was not taken, as `GAME_ENDED` reports it on a synced launch. */
     const val MISSING = "missing"
     const val OUTSIDE_SHARED_STORAGE = "outside-shared-storage"
@@ -49,7 +55,7 @@ object SaveRoot {
         // The real path must be acceptable too: a symlink cannot lead out of shared storage.
         val real = runCatching { File(path).canonicalFile }.getOrNull() ?: return Check.Refused(OUTSIDE_SHARED_STORAGE)
         refusal(real.path)?.let { return Check.Refused(it) }
-        if (!real.isDirectory && !real.mkdirs()) return Check.Refused(NOT_WRITABLE)
+        if (!real.isDirectory && (required(inlineJson) || !real.mkdirs())) return Check.Refused(NOT_WRITABLE)
         return if (real.isDirectory && real.canWrite()) Check.Taken(real) else Check.Refused(NOT_WRITABLE)
     }
 
