@@ -16,17 +16,23 @@ import java.util.UUID
  * save folder, but temporary absence, a failed transport and an unready
  * library are never reasons to discard a pending report.
  */
-object SavesOutbox {
-    data class Report(val path: String, val saveFolder: String, val reason: String, val endedAtMs: Long, val attempts: Int = 0) {
+internal object SavesOutbox {
+    data class Report(val path: String, val saveFolder: String, val reason: String, val endedAtMs: Long, val attempts: Int = 0,
+                      val witness: ManagedRuntimeWitness? = null) {
         fun toJson(): JSONObject = args().put("attempts", attempts)
-        fun args(): JSONObject = JSONObject().put("path", path).put("saveFolder", saveFolder)
+        fun args(): JSONObject = (witness?.json() ?: JSONObject()).put("path", path).put("saveFolder", saveFolder)
             .put("reason", reason).put("endedAtMs", endedAtMs)
+
+        fun sameSave(other: Report): Boolean = path == other.path && saveFolder == other.saveFolder &&
+            witness?.receipt?.token == other.witness?.receipt?.token
 
         companion object {
             fun fromJson(json: JSONObject): Report? {
                 val path = json.optString("path").takeIf { it.isNotBlank() } ?: return null
                 val folder = json.optString("saveFolder").takeIf { it.isNotBlank() } ?: return null
-                return Report(path, folder, json.optString("reason"), json.optLong("endedAtMs"), json.optInt("attempts"))
+                val witness = if (json.has(SavePrelaunch.VERSION)) ManagedRuntimeWitness.parse(json) ?: return null else null
+                if (witness != null && (!witness.matches(witness.receipt, path) || witness.receipt.root.path != folder)) return null
+                return Report(path, folder, json.optString("reason"), json.optLong("endedAtMs"), json.optInt("attempts"), witness)
             }
         }
     }
@@ -62,10 +68,10 @@ object SavesOutbox {
             Files.move(file.toPath(), backup.toPath(), StandardCopyOption.ATOMIC_MOVE)
             emptyList()
         }
-        val same = current.filter { it.path == report.path && it.saveFolder == report.saveFolder }
+        val same = current.filter { it.sameSave(report) }
         if (same.any { it.endedAtMs > report.endedAtMs }) return
         if (same.singleOrNull() == report) return
-        val kept = current.filterNot { it.path == report.path && it.saveFolder == report.saveFolder }
+        val kept = current.filterNot { it.sameSave(report) }
         write(file, (kept + report).sortedBy { it.endedAtMs })
     }
 
@@ -79,11 +85,12 @@ object SavesOutbox {
      * before the receipt is saved may resend a report, which the API
      * explicitly supports.
      */
-    fun deliver(file: File, log: (String) -> Unit = {}, send: (Report) -> JSONObject?): Int {
+    fun deliver(file: File, log: (String) -> Unit = {}, eligible: (Report) -> Boolean = { true }, send: (Report) -> JSONObject?): Int {
         val waiting = pending(file)
         val receipts = mutableMapOf<Report, Report?>()
         var delivered = 0
         for (report in waiting) {
+            if (!eligible(report)) continue
             val reply = runCatching { send(report) }.getOrNull() ?: break
             when (outcome(reply)) {
                 Outcome.DELIVERED -> {

@@ -37,6 +37,52 @@ object DroidtopSaves {
     /** droidtop may sync a game's saves down first, and may ask the person about a conflict. */
     private const val WHERE_MS = 120_000L
 
+    /** Actual current local identity, no directory creation and no alias resolution. */
+    internal fun identifyManagedRoot(path: String): ManagedSaveReceipt.Root? = runCatching {
+        val file = File(path)
+        val real = file.canonicalFile
+        if (real.path != path || !SaveRoot.acceptable(real.path) || !real.isDirectory || !real.canWrite()) return@runCatching null
+        val stat = android.system.Os.stat(path)
+        ManagedSaveReceipt.Root(path, stat.st_dev, stat.st_ino)
+    }.getOrNull()
+
+    /** Strict own-UID census: an orphan native guest is not an ended game. This
+     * applies only to the qualified same-UID host runtime, never an isolated UID. */
+    private fun noOwnedGuestProcesses(context: Context): Boolean {
+        val own = android.os.Process.myUid()
+        val self = android.os.Process.myPid()
+        val executable = runCatching { android.system.Os.stat("/proc/self/exe") }.getOrNull() ?: return false
+        val entries = File("/proc").listFiles { f -> f.name.all(Char::isDigit) } ?: return false
+        fun gone(pid: Int): Boolean = try { android.system.Os.kill(pid, 0); false }
+        catch (e: android.system.ErrnoException) { e.errno == android.system.OsConstants.ESRCH }
+        for (entry in entries) {
+            val pid = entry.name.toIntOrNull() ?: return false
+            if (pid == self) continue
+            val stat = try { android.system.Os.stat(entry.path) }
+            catch (_: android.system.ErrnoException) { if (gone(pid)) continue else return false }
+            if (stat.st_uid != own) continue
+            val command = runCatching {
+                File(entry, "cmdline").inputStream().use { stream ->
+                    val bytes = ByteArray(4096)
+                    val count = stream.read(bytes)
+                    if (count <= 0) null else String(bytes, 0, count, Charsets.UTF_8).substringBefore('\u0000')
+                }
+            }.getOrNull()
+            if (command == null) { if (gone(pid)) continue else return false }
+            if (command != context.packageName && !command.startsWith(context.packageName + ":")) return false
+            val identity = try { android.system.Os.stat(File(entry, "exe").path) }
+            catch (_: android.system.ErrnoException) { if (gone(pid)) continue else return false }
+            if (identity.st_dev != executable.st_dev || identity.st_ino != executable.st_ino) return false
+        }
+        return true
+    }
+
+    private fun managedFinishProven(context: Context, witness: ManagedRuntimeWitness): Boolean = runCatching {
+        RuntimeProcess.provenStopped(context, setOf(witness.pid)) && noOwnedGuestProcesses(context) &&
+            identifyManagedRoot(witness.receipt.root.path) == witness.receipt.root &&
+            RuntimeProcess.provenStopped(context, setOf(witness.pid))
+    }.getOrDefault(false)
+
     fun installed(context: Context): Boolean =
         DroidtopLink.isInstalled(context)
 
@@ -46,18 +92,20 @@ object DroidtopSaves {
      * make ([callerPackage]) that names no `saveRoot` of its own. Blocks: off the main thread.
      */
     internal fun withDroidtopSaveRoot(context: Context, gameFolder: File, inlineJson: String?, callerPackage: String?): SavePrelaunch.Result {
-        if (callerPackage != null && TrustedCallers.isDroidtop(context.packageManager, callerPackage))
-            return SavePrelaunch.Result.Proceed(inlineJson)
-        val inline = inlineJson?.let { runCatching { JSONObject(it) }.getOrNull() }
-        if (inlineJson != null && inline == null) return SavePrelaunch.Result.Proceed(inlineJson)
-        if (inline?.has(SaveRoot.KEY) == true) return SavePrelaunch.Result.Proceed(inlineJson)
         val prefs = context.getSharedPreferences("save-prelaunch-v1", Context.MODE_PRIVATE)
         val key = gameFolder.canonicalPath
         val managed = prefs.getBoolean(key, false)
+        // A legacy caller-supplied root (including OniiDroid's old direct launch)
+        // cannot downgrade a previously negotiated managed game.
+        if (!managed && callerPackage != null && TrustedCallers.isDroidtop(context.packageManager, callerPackage))
+            return SavePrelaunch.Result.Proceed(inlineJson)
+        val inline = inlineJson?.let { runCatching { JSONObject(it) }.getOrNull() }
+        if (inlineJson != null && inline == null) return if (managed) SavePrelaunch.Result.Block() else SavePrelaunch.Result.Proceed(inlineJson)
+        if (!managed && inline?.has(SaveRoot.KEY) == true) return SavePrelaunch.Result.Proceed(inlineJson)
         val reply = if (installed(context) && ensureConnected(context)) withDeadline(WHERE_MS) {
             DroidtopLink.call("saves", "where", JSONObject().put("path", gameFolder.absolutePath).put(SavePrelaunch.VERSION, 1))
         } else null
-        val result = SavePrelaunch.resolve(inlineJson, reply, managed)
+        val result = SavePrelaunch.resolve(inlineJson, reply, managed, ::identifyManagedRoot)
         val remember = when (result) {
             is SavePrelaunch.Result.Proceed -> result.managed
             is SavePrelaunch.Result.Block -> true.takeIf { result.rememberManaged }
@@ -82,6 +130,31 @@ object DroidtopSaves {
             runCatching {
                 SavesOutbox.add(outbox(app), SavesOutbox.Report(gameFolder.absolutePath, saveFolder, reason, endedAtMs))
             }.onFailure { Log.w(TAG, "could not keep the save report for $saveFolder", it) }
+            flush(app)
+        }
+    }
+
+    /** Only the actual runtime's exact spawn witness can be journalled as a managed finish. */
+    internal fun reportManagedChanged(context: Context, receipt: ManagedSaveReceipt, gameFolder: File, saveFolder: String, reason: String, endedAtMs: Long) {
+        val app = context.applicationContext
+        Async.run {
+            val path = runCatching { gameFolder.canonicalPath }.getOrNull() ?: return@run
+            val folder = runCatching { File(saveFolder).canonicalPath }.getOrNull() ?: return@run
+            val witness = ManagedRuntimeWitness.read(app.noBackupFilesDir, receipt)
+            if (witness == null || !witness.matches(receipt, path) || folder != receipt.root.path) {
+                Log.w(TAG, "Managed save finish has no matching runtime witness or exact root; no legacy report sent")
+                return@run
+            }
+            val stored = runCatching {
+                SavesOutbox.add(outbox(app), SavesOutbox.Report(path, folder, reason, endedAtMs, witness = witness))
+            }.onFailure { Log.w(TAG, "Could not retain managed save finish", it) }.isSuccess
+            if (stored) {
+                ManagedRuntimeWitness.file(app.noBackupFilesDir, receipt).delete()
+                val deadline = android.os.SystemClock.elapsedRealtime() + 2_500L
+                while (!managedFinishProven(app, witness) && android.os.SystemClock.elapsedRealtime() < deadline) {
+                    if (runCatching { Thread.sleep(50) }.isFailure) break
+                }
+            }
             flush(app)
         }
     }
@@ -113,9 +186,14 @@ object DroidtopSaves {
             Log.i(TAG, "OniiDroid is not connected; ${waiting.size} save report(s) wait for it")
             return
         }
-        val delivered = SavesOutbox.deliver(file, send = { report ->
-            DroidtopLink.call("saves", "report_changed", report.args())
-        }, log = { Log.i(TAG, it) })
+        val delivered = SavesOutbox.deliver(file, eligible = { report ->
+            val witness = report.witness
+            // A lifecycle callback may arrive while crash_dump or the actual
+            // runtime still lives. Keep the durable report until the native
+            // process authority and exact root both prove completion; unrelated
+            // legacy reports can proceed without this receipt.
+            witness == null || managedFinishProven(app, witness)
+        }, send = { report -> DroidtopLink.call("saves", "report_changed", report.args()) }, log = { Log.i(TAG, it) })
         val left = SavesOutbox.pending(file).size
         Log.i(TAG, "told OniiDroid about $delivered save report(s)" + if (left > 0) "; $left wait for it" else "")
     }

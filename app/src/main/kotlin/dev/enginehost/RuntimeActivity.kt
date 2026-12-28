@@ -95,6 +95,21 @@ class RuntimeActivity : FragmentActivity() {
         // closes: the host reads the picture now, and nothing may open a file after lockdown.
         // RuntimeLoadingNotice lifts it at the game's first frame (mytop-project/tracker#640).
         LoadingCover.prepare(this, gameFolder, config)?.let { LoadingCover.show(this, it) }
+        val managedJson = intent.getStringExtra(EXTRA_MANAGED_RECEIPT)
+        if (managedJson != null) {
+            val receipt = runCatching { ManagedSaveReceipt.parse(org.json.JSONObject(managedJson)) }.getOrNull()
+                ?: return failAndFinish("The managed save launch receipt is invalid")
+            // :runtime_isolated is a different UID and needs its own qualified
+            // process/descriptor stop receipt; never switch to an unisolated core.
+            if (resolved.plugin.isolatable) return failAndFinish("This isolated engine doesn't yet support managed save receipts")
+            val gamePath = runCatching { gameFolder.canonicalPath }.getOrNull()
+                ?: return failAndFinish("The managed game folder is unavailable")
+            if (runCatching { saveFolder.canonicalPath }.getOrNull() != receipt.root.path ||
+                DroidtopSaves.identifyManagedRoot(receipt.root.path) != receipt.root ||
+                !ManagedRuntimeWitness.record(noBackupFilesDir, ManagedRuntimeWitness(receipt, gamePath, android.os.Process.myPid()))) {
+                return failAndFinish("The managed save root or runtime receipt changed before startup")
+            }
+        }
         if (resolved.plugin.isolatable) {
             return startIsolatedRuntime(resolved, config, gameFolder, engineFolder, saveFolder, display)
         }
@@ -391,6 +406,7 @@ class RuntimeActivity : FragmentActivity() {
         /** The person's per-game choices, resolved by the planner and layered over everything else by the runtime too. */
         const val EXTRA_OVERRIDES = "dev.enginehost.runtime.OVERRIDES"
         const val EXTRA_SAVE_PATH = "dev.enginehost.runtime.SAVE_PATH"
+        internal const val EXTRA_MANAGED_RECEIPT = "dev.enginehost.runtime.MANAGED_SAVE_RECEIPT"
 
         /**
          * Present when the launching app gave the game's own save folder

@@ -397,15 +397,24 @@ without it, none of this runs and nothing waits for it.
   - Optional negotiated **prelaunch v1**: a requesting Enginehost includes
     `prelaunchVersion: 1` in the same `where` arguments. A supporting broker
     returns that integer and `prelaunchStatus` in its successful data reply.
-    `ready` requires `known: true` and the exact existing, writable shared
-    `saveRoot`; `blocked` means do not start (such as conflict, unavailable
-    mount, or incomplete sync). `unmanaged` with `known: true` explicitly releases managed
-    admission. Unknown versions/statuses and malformed ready replies block.
+    `ready` requires `known: true`, `synced: true`, an opaque one-launch
+    `launchReceipt` (32–128 URL-safe characters), exact `gameId` and `gameVersion`,
+    and the canonical existing writable shared `saveRoot` plus integer `rootDevice`
+    and `rootInode`. Enginehost checks the actual local directory identity against
+    the broker's receipt before planning and again before starting the native host
+    runtime. `blocked` means do not start (conflict, unavailable mount, incomplete
+    sync, or unqualified lifecycle); `unmanaged` requires `known: true`, `synced: false`
+    and no save root, and explicitly releases managed admission. Unknown versions,
+    statuses and malformed ready replies block.
     Enginehost remembers managed admission per canonical game folder so a
     subsequent timeout, unavailable broker, or legacy reply cannot silently
-    downgrade it. A ready reply requires a usable existing root and will not
-    create one or choose a fallback, nor run an engine that saves beside the
-    game. Pending core-install/approval launches keep the original request
+    downgrade it, even via a caller-supplied root. A ready reply requires a usable
+    existing root and will not create one or choose a fallback, nor run an engine
+    that saves beside the game. Isolated-UID engines require their own exact child
+    process/descriptor stop proof; this managed path refuses them, never switches
+    to an unisolated core. The current OniiDroid broker issues no qualified managed
+    receipts: this source is a staged client contract, not a working production
+    paired save grant. Pending core-install/approval launches keep the original request
     so the broker is asked again rather than reusing the old ready response.
     Older brokers sending no version keep legacy behavior for games never
     admitted to the new mode. A broker must implement the actual prelaunch
@@ -414,7 +423,18 @@ without it, none of this runs and nothing waits for it.
 - **After any game ends**, Enginehost tells droidtop with `saves report_changed
   {path, saveFolder, reason, endedAtMs}`, `saveFolder` being what `GAME_ENDED`
   would name. A game droidtop launched gets both: droidtop treats the report as
-  idempotent, and a broadcast can be lost (plugin lane, #547).
+  idempotent, and a broadcast can be lost (plugin lane, #547). **Managed v1**
+  does not send a legacy report or exported broadcast. The actual same-UID
+  runtime writes an exclusive private witness containing the admitted receipt,
+  canonical game folder and actual runtime PID before loading the engine. A
+  finish is journalled only for that exact witness and root, with the same
+  `prelaunchVersion`, `launchReceipt`, `gameId`, `gameVersion`, `saveRoot`,
+  `rootDevice`, `rootInode`, `runtimeGamePath` and `runtimePid`. It remains
+  pending until original PID ESRCH, a known-empty runtime census, no remaining
+  own-UID native guests and the exact root identity are observed. An invalid,
+  missing or replaced root or an unqualified stop never downgrades to a legacy
+  finish. The authenticated broker must consume the exact issued token (or
+  recognize an already completed identical token) before accepting a finish.
   - **The report is never dropped for want of droidtop (mytop-project/tracker#885).** droidtop
     trusts `GAME_ENDED` only for a `saveFolder` that is the `saveRoot` it passed; saves
     anywhere else (a `saveRoot` refused, or none usable) reach its synced folder only through
@@ -423,7 +443,8 @@ without it, none of this runs and nothing waits for it.
   - A report droidtop could not be asked about (not installed or connected, the knock
     unanswered, the call failed) or that it answered "not ready yet" is sent again when
     droidtop connects (`loadContained`) and when Enginehost starts.
-  - A newer end of the same game and folder replaces the older report. A temporary
+  - A newer legacy end of the same game and folder replaces the older legacy report;
+    managed reports deduplicate only the same launch receipt, never another launch or legacy record. A temporary
     absence, unready or missing game, or failed transport retains the report
     without an age, count or retry cutoff. Only an explicit acceptance or a known
     permanent invalid-location refusal removes it. A slow reply cannot prevent

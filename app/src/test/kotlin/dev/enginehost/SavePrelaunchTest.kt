@@ -21,8 +21,15 @@ class SavePrelaunchTest {
 
     @Test fun `ready returns exact root with strict admission and retains config`() {
         val root = "/storage/emulated/0/saves/paired"
-        val data = v1("ready").put("known", true).put("saveRoot", root)
-        val result = SavePrelaunch.resolve("""{"engine":"renpy"}""", reply(data), false) as SavePrelaunch.Result.Proceed
+        val identity = ManagedSaveReceipt.Root(root, 17, 52)
+        val data = ManagedSaveReceipt("receipt-token-01234567890123456789", "steam:123", "v1", identity).json()
+            .put(SavePrelaunch.STATUS, "ready").put("known", true).put("synced", true)
+        val result = SavePrelaunch.resolve("""{"engine":"renpy"}""", reply(data), false) { identity } as SavePrelaunch.Result.Proceed
+        assertEquals(identity, result.receipt?.root)
+        assertEquals("steam:123", result.receipt?.gameId)
+        assertEquals(SavePrelaunch.Result.Block(true), SavePrelaunch.resolve(null, reply(data), false) { identity.copy(inode = 53) })
+        assertEquals(SavePrelaunch.Result.Block(true), SavePrelaunch.resolve(null, reply(data), false) { null })
+        assertEquals(SavePrelaunch.Result.Block(true), SavePrelaunch.resolve(null, reply(data).put("ok", "true"), false) { identity })
         assertEquals(true, result.managed)
         assertEquals(root, JSONObject(result.inlineJson!!).getString(SaveRoot.KEY))
         assertEquals("renpy", JSONObject(result.inlineJson).getString("engine"))
@@ -33,6 +40,7 @@ class SavePrelaunchTest {
     @Test fun `malformed or blocked managed admission cannot fall through`() {
         for (data in listOf(v1("blocked"), v1("unexpected"), v1("unmanaged"), v1("ready").put("known", true),
             v1("ready").put("known", true).put("saveRoot", "/data/private"),
+            v1("ready").put("known", true).put("synced", true).put("saveRoot", "/storage/emulated/0/saves"),
             v1("ready").put("known", false).put("saveRoot", "/storage/emulated/0/saves"),
             v1("ready").put(SavePrelaunch.VERSION, 2))) {
             assertEquals(SavePrelaunch.Result.Block(rememberManaged = true), SavePrelaunch.resolve(null, reply(data), false))
@@ -41,7 +49,7 @@ class SavePrelaunchTest {
 
     @Test fun `only explicit unmanaged releases remembered strict ownership`() {
         assertEquals(SavePrelaunch.Result.Proceed(null, managed = false),
-            SavePrelaunch.resolve(null, reply(v1("unmanaged").put("known", true)), true))
+            SavePrelaunch.resolve(null, reply(v1("unmanaged").put("known", true).put("synced", false).put("saveRoot", JSONObject.NULL)), true))
         assertEquals(SavePrelaunch.Result.Block(),
             SavePrelaunch.resolve(null, reply(JSONObject().put("known", false)), true))
     }

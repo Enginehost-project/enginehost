@@ -16,6 +16,7 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import dev.droidtop.shared.launchcontract.EnginehostIntents
 import java.io.File
+import org.json.JSONObject
 
 /**
  * The primary, intended entry point, the launch screen, and the floor the
@@ -77,6 +78,8 @@ class LaunchActivity : EnginehostActivity() {
         // registry may be empty after restoration, but must not replace a newer game's registration.
         RunningGame.restore(gameFolder, runtimeStarted)
         savesIn = savedInstanceState?.getString(STATE_SAVES_IN)
+        managedExpected = savedInstanceState?.getBoolean(STATE_MANAGED_EXPECTED) == true
+        managedReceipt = savedInstanceState?.getString(STATE_MANAGED_RECEIPT)?.let { runCatching { ManagedSaveReceipt.parse(JSONObject(it)) }.getOrNull() }
         saveRootRefused = savedInstanceState?.getString(STATE_SAVE_ROOT_REFUSED)
         sessionStartedAt = savedInstanceState?.getLong(STATE_SESSION_AT) ?: 0L
         setContentView(R.layout.activity_launch)
@@ -130,6 +133,8 @@ class LaunchActivity : EnginehostActivity() {
         outState.putStringArray(STATE_RESTART_ARGUMENTS, restartArguments)
         outState.putLong(STATE_SESSION_AT, sessionStartedAt)
         outState.putString(STATE_SAVES_IN, savesIn)
+        outState.putBoolean(STATE_MANAGED_EXPECTED, managedExpected)
+        outState.putString(STATE_MANAGED_RECEIPT, managedReceipt?.json()?.toString())
         outState.putString(STATE_SAVE_ROOT_REFUSED, saveRootRefused)
         failure?.let { failed ->
             outState.putBundle(STATE_FAILURE, Bundle().apply {
@@ -244,12 +249,15 @@ class LaunchActivity : EnginehostActivity() {
             // (23 s for a wrapped game on a card, mytop-project/tracker#636): droidtop's save folder, or
             // the plan itself (detection lists the folder four levels deep, plugins resolve).
             HostEvents.record(this, "planned in ${SystemClock.elapsedRealtime() - asked} ms after ${asked - started} ms asking droidtop for saves")
-            plan
+            plan to (withSaves as? SavePrelaunch.Result.Proceed)?.receipt
         }, failed = { error ->
             planning = false
             applyPlan(GameRunner.Plan.Failure(ErrorText.of(this, error, R.string.launch_plan_failed), retry = true), waitedForRuntime)
-        }) { plan ->
+        }) { result ->
             planning = false
+            val (plan, receipt) = result
+            managedReceipt = receipt.takeIf { plan is GameRunner.Plan.Runtime }
+            managedExpected = managedReceipt != null
             applyPlan(plan, waitedForRuntime)
         }
     }
@@ -409,6 +417,16 @@ class LaunchActivity : EnginehostActivity() {
         if (RuntimeProcess.alive(this)) {
             showFailure(getString(R.string.launch_runtime_still_stopping), retry = true)
             return
+        }
+        if (managedExpected) {
+            val receipt = managedReceipt
+            if (receipt == null || plan.resolved.plugin.isolatable || plan.saveRootRefused != null ||
+                runCatching { plan.savesIn?.canonicalPath }.getOrNull() != receipt.root.path ||
+                DroidtopSaves.identifyManagedRoot(receipt.root.path) != receipt.root) {
+                showFailure(getString(R.string.launch_save_sync_not_ready), retry = true)
+                return
+            }
+            plan.intent.putExtra(RuntimeActivity.EXTRA_MANAGED_RECEIPT, receipt.json().toString())
         }
         savesIn = plan.savesIn?.absolutePath
         saveRootRefused = plan.saveRootRefused
@@ -592,6 +610,13 @@ class LaunchActivity : EnginehostActivity() {
         RunningGame.ended(gameFolder)
         val reportedError = data?.getStringExtra(RuntimeActivity.EXTRA_ERROR)
         if (data?.getBooleanExtra(RuntimeActivity.EXTRA_RESTART, false) == true) {
+            if (managedExpected) {
+                recordSession(PlayHistory.EXIT_CLEAN)
+                reportGameEnded(GAME_ENDED_EXITED)
+                runtimeStarted = false
+                showFailure(getString(R.string.launch_save_sync_not_ready), retry = true)
+                return
+            }
             recordSession(PlayHistory.EXIT_CLEAN)
         } else if (reportedError != null) {
             recordSession(PlayHistory.EXIT_FAILED)
@@ -627,6 +652,8 @@ class LaunchActivity : EnginehostActivity() {
 
     /** Where the running game's saves are, for the caller's game-ended report; null once reported. */
     private var savesIn: String? = null
+    private var managedExpected = false
+    private var managedReceipt: ManagedSaveReceipt? = null
 
     /** On a synced launch whose `saveRoot` was not taken, why; told to the caller with the game's end. */
     private var saveRootRefused: String? = null
@@ -645,6 +672,14 @@ class LaunchActivity : EnginehostActivity() {
         // user://, Ren'Py's save directory), when it reported one; else the
         // planned folder as before.
         val folder = EngineSaveFolders.recorded(this, gameFolder, File(planned))?.path ?: planned
+        if (managedExpected) {
+            val receipt = managedReceipt
+            managedReceipt = null
+            managedExpected = false
+            if (receipt != null) DroidtopSaves.reportManagedChanged(this, receipt, gameFolder, folder, reason, System.currentTimeMillis())
+            else Log.w(TAG, "Managed save launch receipt was lost; no legacy finish report sent")
+            return
+        }
         val callerKey = intent.getStringExtra(EXTRA_CALLER_KEY)
         // droidtop hears of every game's saves through its plugin interface (mytop-project/tracker#547),
         // a game it launched too: it treats the report as idempotent, and a broadcast can be lost.
@@ -760,6 +795,8 @@ class LaunchActivity : EnginehostActivity() {
         private const val STATE_RESTART_PENDING = "restartPending"
         private const val STATE_RESTART_ARGUMENTS = "restartArguments"
         private const val STATE_SAVES_IN = "savesIn"
+        private const val STATE_MANAGED_EXPECTED = "managedSaveExpected"
+        private const val STATE_MANAGED_RECEIPT = "managedSaveReceipt"
         private const val STATE_SAVE_ROOT_REFUSED = "saveRootRefused"
         private const val GAME_ENDED_EXITED = EnginehostIntents.REASON_EXITED
         private const val GAME_ENDED_CRASHED = EnginehostIntents.REASON_CRASHED
