@@ -30,7 +30,6 @@ class LaunchEntryActivity : Activity() {
         super.onCreate(savedInstanceState)
         if (intent.action == ACTION_END_GAME) {
             endGame()
-            finish()
             return
         }
         intent.getStringExtra(LaunchActivity.EXTRA_PATH)?.let { path ->
@@ -54,7 +53,8 @@ class LaunchEntryActivity : Activity() {
      * ending a game someone is playing is not something any app may do. The answer comes back as the
      * activity result when the caller used startActivityForResult: RESULT_OK with `ended` true when a
      * game was running and is now gone, false when none was running; RESULT_CANCELED with `error`
-     * "untrusted_caller" for anyone else, in which case nothing is touched.
+     * "untrusted_caller" for anyone else, in which case nothing is touched, or
+     * "shutdown_unconfirmed" if process exit could not be established.
      */
     private fun endGame() {
         val caller = callingPackage ?: referrer?.host
@@ -62,13 +62,25 @@ class LaunchEntryActivity : Activity() {
             caller != null && TrustedCallers.isDroidtop(packageManager, caller)
         if (!trusted) {
             setResult(RESULT_CANCELED, Intent().putExtra(EXTRA_ERROR, ERROR_UNTRUSTED_CALLER))
+            finish()
             return
         }
-        val wasRunning = RuntimeProcess.alive(this)
-        // Disarmed first, as the in-game Quit does, so ending on purpose is never offered back as a crash.
-        CrashWatch.quit(this)
-        RuntimeProcess.kill(this)
-        setResult(RESULT_OK, Intent().putExtra(EXTRA_ENDED, wasRunning))
+        // A kill request is not evidence of exit. Wait off main for both the
+        // Android process list and every original runtime PID to confirm it.
+        Async.load(this, work = { RuntimeProcess.stop(applicationContext) }, failed = {
+            finishEndGame(RuntimeShutdown.Result.Unconfirmed)
+        }) { result ->
+            finishEndGame(result)
+        }
+    }
+
+    private fun finishEndGame(result: RuntimeShutdown.Result) {
+        when (result) {
+            RuntimeShutdown.Result.Ended -> setResult(RESULT_OK, Intent().putExtra(EXTRA_ENDED, true))
+            RuntimeShutdown.Result.NotRunning -> setResult(RESULT_OK, Intent().putExtra(EXTRA_ENDED, false))
+            RuntimeShutdown.Result.Unconfirmed -> setResult(RESULT_CANCELED, Intent().putExtra(EXTRA_ERROR, ERROR_SHUTDOWN_UNCONFIRMED))
+        }
+        finish()
     }
 
     /** Who started this activity: [LaunchCaller.of]. */
@@ -91,5 +103,6 @@ class LaunchEntryActivity : Activity() {
         /** On dev.enginehost.LAUNCH: the caller's accent, "#RRGGBB", for the screens of the session it starts. */
         const val EXTRA_ACCENT = EnginehostIntents.EXTRA_ACCENT
         const val ERROR_UNTRUSTED_CALLER = EnginehostIntents.ERROR_UNTRUSTED_CALLER
+        const val ERROR_SHUTDOWN_UNCONFIRMED = "shutdown_unconfirmed"
     }
 }

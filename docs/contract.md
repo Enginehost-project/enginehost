@@ -74,7 +74,14 @@ still verifies droidtop's signing certificate, but only to name it truthfully,
 never to let it past a decision. Two calls answer droidtop alone by that
 signature, because they identify rather than launch: `dev.enginehost.END_GAME`
 (ending the game it started) and the read-only running-state query of the
-capabilities provider. Launches from inside Enginehost (Play, Test, a launch
+capabilities provider. `END_GAME` takes no extras. Its activity result is
+RESULT_OK with `ended: true` only after a known empty runtime process list
+and confirmed exit of every original PID; `ended: false` only for a known
+empty initial observation. A missing initial observation does not stop anything.
+The bounded off-main shutdown returns RESULT_CANCELED with `error:
+shutdown_unconfirmed` when confirmation is unavailable, and `untrusted_caller`
+for a caller that does not pass the signing check. A kill request, by itself,
+is not confirmation and neither result authorizes a managed save transfer. Launches from inside Enginehost (Play, Test, a launch
 resuming after its core was installed) are the person's own and are not asked
 about.
 

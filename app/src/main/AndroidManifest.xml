@@ -245,7 +245,7 @@
         <activity
             android:name=".LaunchEntryActivity"
             android:exported="true"
-            android:theme="@android:style/Theme.NoDisplay"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:taskAffinity="dev.enginehost.entry"
             android:excludeFromRecents="true"
             android:noHistory="true">

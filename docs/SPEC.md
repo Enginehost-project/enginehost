@@ -271,8 +271,18 @@ referrer extras), because LAUNCH is open to any app by design but ending a game
 someone is playing is not. The caller starts it with `startActivityForResult`
 (the calling package is then Android's own record); the result is RESULT_OK with
 boolean extra `ended` (true: a game was running and its runtime process was ended,
-without a crash report; false: none was running), or RESULT_CANCELED with string
-extra `error` = `untrusted_caller`, touching nothing. It takes no other extras.
+without a crash report; false: Android's process list was available and none was
+running), or RESULT_CANCELED with string extra `error` = `untrusted_caller`,
+touching nothing, or `shutdown_unconfirmed` when exit cannot be established. An
+unavailable initial runtime observation never authorizes a kill. The stop waits
+off the main thread for up to 2.5 seconds of polling: Android must report a
+known empty `:runtime` process list and every original runtime PID must return
+ESRCH from a signal-zero probe. A missing list, living PID, permission error,
+new runtime or deadline is not a stopped-process receipt. The read-only
+`RuntimeProcess.provenStopped` requires nonempty original PID evidence and never
+kills. The isolated service's own lifecycle and any outstanding save capabilities
+remain a separate concern; this proof alone does not authorize managed save
+transfer. It takes no other extras.
 
 ## Games do not get to refuse the wrapper (decided 2026-10-22)
 

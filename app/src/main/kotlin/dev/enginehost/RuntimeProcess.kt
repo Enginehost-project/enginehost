@@ -3,6 +3,10 @@ package dev.enginehost
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Process
+import android.os.SystemClock
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 
 /**
  * The `:runtime` process games run in, seen from the main process.
@@ -17,16 +21,54 @@ import android.os.Process
  * dq-ehfix-02). Such a process is ended here rather than waited for.
  */
 internal object RuntimeProcess {
-    fun pids(context: Context): List<Int> {
+    /** null means the process observation is unavailable, not an empty runtime list. */
+    private fun observe(context: Context): Set<Int>? = runCatching {
         val name = context.packageName + ":runtime"
-        val manager = context.getSystemService(ActivityManager::class.java) ?: return emptyList()
-        return manager.runningAppProcesses.orEmpty().filter { it.processName == name }.map { it.pid }
-    }
+        val manager = context.getSystemService(ActivityManager::class.java) ?: return null
+        val processes = manager.runningAppProcesses ?: return null
+        val runtime = processes.filter { it.processName == name }
+        if (runtime.any { it.uid != Process.myUid() || it.pid <= 0 }) return null
+        runtime.map { it.pid }.toSet()
+    }.getOrNull()
 
-    fun alive(context: Context): Boolean = pids(context).isNotEmpty()
+    // If the list cannot be observed, do not launch into a possibly live runtime.
+    fun alive(context: Context): Boolean = observe(context)?.isNotEmpty() ?: true
 
-    /** Ends every runtime process; same app, same user, so ours to end. */
+    /** Ends only runtime processes that were actually observed under this app's UID. */
     fun kill(context: Context) {
-        pids(context).forEach(Process::killProcess)
+        observe(context)?.forEach(Process::killProcess)
     }
+
+    private fun isGone(pid: Int): Boolean = try {
+        Os.kill(pid, 0)
+        false
+    } catch (e: ErrnoException) {
+        // EPERM and all other errors are not evidence of exit.
+        e.errno == OsConstants.ESRCH
+    }
+
+    /** Read-only proof for an actual, previously observed runtime session. */
+    fun provenStopped(context: Context, originalPids: Set<Int>): Boolean =
+        RuntimeShutdown.provenStopped(originalPids, { observe(context) }, ::isGone)
+
+    /** Off-main bounded END_GAME, with no kill or crash-note mutation on uncertain initial evidence. */
+    fun stop(context: Context): RuntimeShutdown.Result = RuntimeShutdown.stop(
+        observe = { observe(context) },
+        gone = ::isGone,
+        requestStop = { original ->
+            // Refuse to touch a newly appeared runtime. Do not signal PIDs that
+            // have since disappeared from our own process list.
+            val stillObserved = observe(context)
+            if (stillObserved == null || !original.containsAll(stillObserved)) false
+            else {
+                if (stillObserved.isNotEmpty()) {
+                    CrashWatch.quit(context)
+                    stillObserved.forEach(Process::killProcess)
+                }
+                true
+            }
+        },
+        nowMs = SystemClock::elapsedRealtime,
+        sleepMs = Thread::sleep,
+    )
 }
