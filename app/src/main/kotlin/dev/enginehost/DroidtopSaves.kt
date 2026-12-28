@@ -69,6 +69,9 @@ object DroidtopSaves {
                 }
             }.getOrNull()
             if (command == null) { if (gone(pid)) continue else return false }
+            // A fork without exec can retain the host runtime's argv/executable,
+            // even after Android no longer has a :runtime activity to list.
+            if (command == context.packageName + ":runtime") return false
             if (command != context.packageName && !command.startsWith(context.packageName + ":")) return false
             val identity = try { android.system.Os.stat(File(entry, "exe").path) }
             catch (_: android.system.ErrnoException) { if (gone(pid)) continue else return false }
@@ -143,16 +146,18 @@ object DroidtopSaves {
             val witness = ManagedRuntimeWitness.read(app.noBackupFilesDir, receipt)
             if (witness == null || !witness.matches(receipt, path) || folder != receipt.root.path) {
                 Log.w(TAG, "Managed save finish has no matching runtime witness or exact root; no legacy report sent")
+                if (witness != null) ManagedRuntimeWitness.retire(app.noBackupFilesDir, receipt, blocked = true)
                 return@run
             }
             val stored = runCatching {
                 SavesOutbox.add(outbox(app), SavesOutbox.Report(path, folder, reason, endedAtMs, witness = witness))
             }.onFailure { Log.w(TAG, "Could not retain managed save finish", it) }.isSuccess
             if (stored) {
-                ManagedRuntimeWitness.file(app.noBackupFilesDir, receipt).delete()
+                ManagedRuntimeWitness.retire(app.noBackupFilesDir, receipt)
                 val deadline = android.os.SystemClock.elapsedRealtime() + 2_500L
                 while (!managedFinishProven(app, witness) && android.os.SystemClock.elapsedRealtime() < deadline) {
-                    if (runCatching { Thread.sleep(50) }.isFailure) break
+                    try { Thread.sleep(50) }
+                    catch (_: InterruptedException) { Thread.currentThread().interrupt(); break }
                 }
             }
             flush(app)
@@ -180,6 +185,18 @@ object DroidtopSaves {
 
     private fun flushOnce(app: Context) {
         val file = outbox(app)
+        // The main launch screen may die before reporting an actual stopped
+        // host. Recover only an admitted runtime witness with the same exact
+        // root and affirmative native process-stop proof. Mark its token spent
+        // after journalling, never convert it into a legacy save report.
+        for (witness in ManagedRuntimeWitness.pending(app.noBackupFilesDir)) {
+            if (!managedFinishProven(app, witness)) continue
+            val stored = runCatching {
+                SavesOutbox.add(file, SavesOutbox.Report(witness.gamePath, witness.receipt.root.path,
+                    "recovered-stop", System.currentTimeMillis(), witness = witness))
+            }.onFailure { Log.w(TAG, "Could not retain stopped managed runtime witness", it) }.isSuccess
+            if (stored) ManagedRuntimeWitness.retire(app.noBackupFilesDir, witness.receipt)
+        }
         val waiting = SavesOutbox.pending(file)
         if (waiting.isEmpty()) return
         if (!ensureConnected(app)) {

@@ -19,6 +19,16 @@ class ManagedRuntimeWitnessTest {
             assertEquals(witness, ManagedRuntimeWitness.read(dir, receipt))
             assertNull(ManagedRuntimeWitness.read(dir, receipt.copy(gameVersion = "v2")))
             assertFalse(witness.matches(receipt, "/storage/emulated/0/games/other"))
+            assertEquals(listOf(witness), ManagedRuntimeWitness.pending(dir))
+            assertTrue(ManagedRuntimeWitness.retire(dir, receipt))
+            assertNull(ManagedRuntimeWitness.read(dir, receipt))
+            assertTrue(ManagedRuntimeWitness.pending(dir).isEmpty())
+            assertFalse(ManagedRuntimeWitness.record(dir, witness.copy(pid = 456)))
+            val other = witness.copy(receipt = receipt.copy(token = "another-token-01234567890123456789"))
+            assertTrue(ManagedRuntimeWitness.record(dir, other))
+            assertTrue(ManagedRuntimeWitness.retire(dir, other.receipt, blocked = true))
+            assertTrue(ManagedRuntimeWitness.pending(dir).isEmpty())
+            assertFalse(ManagedRuntimeWitness.record(dir, other))
         } finally { dir.deleteRecursively() }
     }
 

@@ -431,7 +431,12 @@ without it, none of this runs and nothing waits for it.
   `prelaunchVersion`, `launchReceipt`, `gameId`, `gameVersion`, `saveRoot`,
   `rootDevice`, `rootInode`, `runtimeGamePath` and `runtimePid`. It remains
   pending until original PID ESRCH, a known-empty runtime census, no remaining
-  own-UID native guests and the exact root identity are observed. An invalid,
+  own-UID native guests and the exact root identity are observed. A fork retaining
+  `:runtime` argv is still a guest even if Android no longer lists the Activity.
+  The journalled token has a durable spent marker, not a reusable deleted witness;
+  an explicitly mismatched folder has a blocked marker. If only the launch screen
+  died, a later flush may recover an unretired actual runtime witness once the exact
+  stop and root are proven, using the time the stop was observed. An invalid,
   missing or replaced root or an unqualified stop never downgrades to a legacy
   finish. The authenticated broker must consume the exact issued token (or
   recognize an already completed identical token) before accepting a finish.

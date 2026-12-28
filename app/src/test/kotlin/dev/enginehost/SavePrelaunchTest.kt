@@ -30,6 +30,7 @@ class SavePrelaunchTest {
         assertEquals(SavePrelaunch.Result.Block(true), SavePrelaunch.resolve(null, reply(data), false) { identity.copy(inode = 53) })
         assertEquals(SavePrelaunch.Result.Block(true), SavePrelaunch.resolve(null, reply(data), false) { null })
         assertEquals(SavePrelaunch.Result.Block(true), SavePrelaunch.resolve(null, reply(data).put("ok", "true"), false) { identity })
+        assertEquals(SavePrelaunch.Result.Block(true), SavePrelaunch.resolve(null, reply(data).put("ok", false), false) { identity })
         assertEquals(true, result.managed)
         assertEquals(root, JSONObject(result.inlineJson!!).getString(SaveRoot.KEY))
         assertEquals("renpy", JSONObject(result.inlineJson).getString("engine"))

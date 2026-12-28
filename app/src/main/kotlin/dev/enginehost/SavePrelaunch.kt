@@ -13,6 +13,8 @@ internal object SavePrelaunch {
     }
 
     fun resolve(inlineJson: String?, reply: JSONObject?, previouslyManaged: Boolean, identifyRoot: (String) -> ManagedSaveReceipt.Root? = { null }): Result {
+        val stated = reply?.optJSONObject("data")
+        if (stated?.has(VERSION) == true && reply.opt("ok") != true) return Result.Block(rememberManaged = true)
         val data = reply?.takeIf { it.optBoolean("ok") }?.optJSONObject("data")
         if (data?.has(VERSION) != true) {
             if (previouslyManaged) return Result.Block()
