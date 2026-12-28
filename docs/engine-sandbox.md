@@ -2220,6 +2220,21 @@ between the two pins is opt-in, and Enginehost asks for none of it:
 The library's suite passed at the new pin on Linux x86_64 (543 checks). Its benchmark puts a
 brokered `stat` at about 47 µs there; the console's cost is the FUSE walk the cache removes.
 
+The 2026-12-28 pin is Fibrewall 0.7.0's integrated development revision
+`4a027bc7417e308f2f208859c550e55a4b96977a`, replacing capability-negotiating
+0.6.1 `fd93ad4`. The 0.7.0 release tag alone is not a successor to that pin
+and lacks the staged-report fields Enginehost uses. The integrated revision
+retains the checked lockdown contract and includes protected-parent and
+sandbox-file protection fixes. Enginehost still requests the same enforcing
+file/network/exec/signal guarantees; new switch or exec capabilities are not
+enabled by this pin. A Linux x86_64 synthetic 10,000-file walk (three alternating
+runs, identical benchmark source and container) measured median confined
+open/close 40.86→38.56 µs, per-file stat 29.99→30.70 µs, batched metadata
+1.82→1.74 µs. This is not a measured Android or SD-card launch speedup. Native
+Fibrewall confinement and switch suites passed 660 and 14 checks respectively;
+Enginehost's isolated VFS/audio suite passed. Actual Android build and a
+physical rig launch with the same confinement are separate acceptance gates.
+
 - `sbx_lockdown()` installs a seccomp filter on every thread (TSYNC; a
   lockdown that misses a thread fails instead). Every system call that names
   a path traps; the SIGSYS handler sends it over a `SOCK_SEQPACKET` socket,
