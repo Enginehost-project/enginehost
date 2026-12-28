@@ -10,8 +10,8 @@ import android.content.Context
  *
  * Unity gets the specific answer, because it is the largest family in a
  * typical PC library and the reason differs by build: an IL2CPP game is
- * machine code for a PC processor, and a Mono game's portable scripts
- * still need Unity's closed engine, which ships only as the PC player.
+ * compiled for a particular processor, and a Mono game's portable scripts
+ * still need its compatible Unity player. Enginehost has no core for these builds.
  */
 object UnhostedEngine {
     fun explain(context: Context, detection: EngineDetection): String {

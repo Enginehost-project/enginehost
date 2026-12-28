@@ -104,14 +104,14 @@
     <string name="picture_remove_failed">Couldn\'t remove the custom picture. Try again.</string>
     <string name="launch_needs_config">Couldn\'t read a few details from the game. Check them, then save or test.</string>
     <string name="unhosted_engine">This is a %1$s game. No Enginehost core runs %1$s games, so it can\'t start here.</string>
-    <string name="unhosted_unity">This is a Unity game%1$s. Enginehost cannot run it: Unity\'s engine is closed source, and no Unity runtime exists for Android to run the game with.</string>
-    <string name="unhosted_unity_il2cpp">This is a Unity game%1$s, built with IL2CPP for %2$s. Enginehost cannot run it: IL2CPP turned the game\'s scripts into machine code for that processor, and Unity\'s engine is closed source, so there is nothing an Android runtime could load in its place.</string>
-    <string name="unhosted_unity_mono">This is a Unity game%1$s with Mono scripts, built for %2$s. Enginehost cannot run it: the scripts themselves are portable .NET, but they need Unity\'s own engine, which is closed source and comes with the game only as that PC player. No Unity runtime exists for Android to run them with.</string>
+    <string name="unhosted_unity">This is a Unity game%1$s. Enginehost has no compatible core for it.</string>
+    <string name="unhosted_unity_il2cpp">This is a Unity game%1$s, built with IL2CPP for %2$s. Its game code needs a compatible Unity player, and Enginehost has no core for this build.</string>
+    <string name="unhosted_unity_mono">This is a Unity game%1$s with Mono scripts, built for %2$s. The scripts still need a compatible Unity player, and Enginehost has no core for this build.</string>
     <string name="unhosted_unity_version">" (Unity %1$s)"</string>
-    <string name="unhosted_machine_x86_64">64-bit PCs (x86_64)</string>
-    <string name="unhosted_machine_x86">32-bit PCs (x86)</string>
-    <string name="unhosted_machine_arm64">ARM64 PCs</string>
-    <string name="unhosted_machine_pc">PCs</string>
+    <string name="unhosted_machine_x86_64">x86-64 processors</string>
+    <string name="unhosted_machine_x86">32-bit x86 processors</string>
+    <string name="unhosted_machine_arm64">ARM64 processors</string>
+    <string name="unhosted_machine_pc">an unknown processor</string>
 
     <!-- Game scanning -->
     <string name="scan_title">Scan for games</string>
@@ -856,12 +856,12 @@
     <string name="build_details_message">Engine registry snapshot: %1$s</string>
     <string name="app_update_available">Enginehost %1$s</string>
     <string name="app_update_checking">Checking…</string>
-    <string name="app_update_none">This is the newest build</string>
-    <string name="app_update_check_failed">Could not reach the update server. Check the connection, then try again.</string>
+    <string name="app_update_none">No newer Enginehost update is available.</string>
+    <string name="app_update_check_failed">Couldn\'t check for an Enginehost update. Try again.</string>
     <string name="app_update_install">Install Enginehost %1$s</string>
     <string name="app_update_downloading">Downloading Enginehost %1$s…</string>
     <string name="app_update_handing_to_installer">Handing over to the Android installer…</string>
-    <string name="app_update_failed">Couldn\'t update Enginehost. Check the connection, then press Install.</string>
+    <string name="app_update_failed">Couldn\'t update Enginehost. Try again.</string>
     <string name="app_update_not_installed">Android did not install the update. Press Install to try again.</string>
     <!-- Launch screen: shown from the tap until the engine draws its first frame. -->
     <string name="launch_starting">Starting…</string>
@@ -905,8 +905,8 @@
     <string name="report_share_note">No account needed. Send it by email or message, or paste it wherever you got Enginehost from.</string>
     <string name="report_share_subject">Enginehost problem: %1$s</string>
     <string name="report_share_failed">No app could take the report. Use Copy report instead.</string>
-    <string name="report_send">Post on the Droidtop tracker</string>
-    <string name="report_send_note">Needs a GitHub account. The report is copied first: paste it into the issue.</string>
+    <string name="report_send">Open GitHub issue form</string>
+    <string name="report_send_note">The report is copied first. You need a GitHub account to submit it.</string>
     <string name="report_copy">Copy report (no account needed)</string>
     <string name="report_save">Save report as a file</string>
     <string name="report_file_name">Enginehost report - %1$s.txt</string>
