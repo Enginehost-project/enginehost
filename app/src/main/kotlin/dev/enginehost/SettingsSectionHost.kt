@@ -44,7 +44,7 @@ internal class SettingsSectionHost private constructor(
     val activeGroup: ViewGroup? get() = groups[selected]
     val root = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
-        baselineAligned = false
+        setBaselineAligned(false)
     }
 
     init {

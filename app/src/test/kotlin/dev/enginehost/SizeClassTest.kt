@@ -1,9 +1,24 @@
 package dev.enginehost
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SizeClassTest {
+    @Test
+    fun shortHandheldsUseFullLibraryAndTallWindowsMayShowAnExplicitGamePane() {
+        assertFalse(SizeClass.gamePane(853, 480))
+        assertFalse(SizeClass.gamePane(960, 540))
+        assertFalse(SizeClass.gamePane(1280, 599))
+        assertFalse(SizeClass.gamePane(839, 800))
+        assertFalse(SizeClass.gamePane(900, 1400))
+        assertFalse(SizeClass.gamePane(900, 900))
+        assertTrue(SizeClass.gamePane(840, 600))
+        assertTrue(SizeClass.gamePane(1280, 800))
+        assertEquals(2, SizeClass.columns(853 - 32, 320, 16))
+    }
+
     @Test
     fun aGridFitsAsManyColumnsAsTheWidthAllowsAndAlwaysOne() {
         // 320dp cards with a 16dp gap, in px at 1x.

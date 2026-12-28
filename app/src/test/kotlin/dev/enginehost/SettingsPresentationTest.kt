@@ -61,6 +61,19 @@ class SettingsPresentationTest {
     }
 
     @Test
+    fun libraryLeavesAllWidthToRealGameArtBeforeAnExplicitPaneSelection() {
+        val main = xml("layout/activity_main.xml")
+        val nodes = main.getElementsByTagName("*")
+        val elements = (0 until nodes.length).mapNotNull { nodes.item(it) as? Element }
+        val library = elements.single { it.id() == "libraryColumn" }
+        val pane = elements.single { it.id() == "gamePane" }
+        assertEquals("1", library.getAttributeNS(ns, "layout_weight"))
+        assertEquals("gone", pane.getAttributeNS(ns, "visibility"))
+        assertTrue(pane.children().isEmpty())
+        assertTrue(elements.none { it.id() == "gamePaneEmpty" })
+    }
+
+    @Test
     fun handheldAndDockedWidthsLeaveRoomForActualSettingsDetails() {
         assertFalse(SizeClass.settingsCategories(400))
         for (width in listOf(600, 853, 960, 1280)) {

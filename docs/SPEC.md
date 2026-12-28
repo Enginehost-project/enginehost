@@ -826,6 +826,13 @@ appearance, launch access, text services, privacy when the existing statistics c
 about. The selected category survives recreation. Narrow windows show the normal scrolling list. A
 Home app-update entry opens About in the category layout. No setting state or permission policy is duplicated.
 
+Home uses the full game library before any selection. A selected game's own GamePage is shown in its
+normal separate activity on a short window (under 600dp high) or a narrow window (under 840dp wide).
+Only a wide, tall landscape window opens a detail pane beside the library, and only after an actual choice.
+Back closes that pane and returns controller focus to the surviving prior game control (or the
+current primary action), restoring the full width. Short windows show one existing artwork shelf
+with bounded vertical space above the searchable game grid. No synthetic game or rendering change.
+
 ## OniiDroid, suggested once (decided 2026-10-29, mytop-project/tracker#755)
 
 The owner, 2026-10-29: "Can also cross-advertise droidtop in enginehost". droidtop offers

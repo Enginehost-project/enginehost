@@ -223,7 +223,7 @@
 
         </LinearLayout>
 
-        <!-- The selected game's page on a wide window (MainActivity); gone on a narrow one. -->
+        <!-- Selected game's page: only visible after selection in a wide, tall window. -->
         <FrameLayout
             android:id="@+id/gamePane"
             android:layout_width="0dp"
@@ -232,16 +232,7 @@
             android:layout_weight="1"
             android:visibility="gone">
 
-            <TextView
-                android:id="@+id/gamePaneEmpty"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:gravity="center"
-                android:padding="@dimen/eh_space_l"
-                android:text="@string/pane_choose_game"
-                android:textAppearance="@style/TextAppearance.Enginehost.Body"
-                android:textColor="@color/eh_text_secondary" />
+
 
         </FrameLayout>
 

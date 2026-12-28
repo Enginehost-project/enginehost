@@ -12,6 +12,7 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import java.io.File
 
 /**
@@ -54,6 +55,9 @@ class MainActivity : EnginehostActivity() {
     /** The game page in the pane beside the list, on a window wide enough for both; null on a narrow one. */
     private var page: GamePage? = null
     private var pageView: View? = null
+    private var paneBack: OnBackPressedCallback? = null
+    private var libraryFocusBeforePane: View? = null
+    private var restoredPaneGame: String? = null
     private var paneGeneration = 0
     private var paneRefreshGeneration = 0
 
@@ -91,7 +95,9 @@ class MainActivity : EnginehostActivity() {
             true
         }
         savedInstanceState?.let { browser.restoreState(it) }
-        if (resources.configuration.screenWidthDp >= SizeClass.EXPANDED_MIN_DP) setUpPane(savedInstanceState)
+        restoredPaneGame = savedInstanceState?.getString(STATE_PANE_GAME)
+        val windowSize = resources.configuration
+        if (SizeClass.gamePane(windowSize.screenWidthDp, windowSize.screenHeightDp)) setUpPane()
 
         findViewById<Button>(R.id.addGamesButton).setOnClickListener { chooseHowToAdd() }
         findViewById<Button>(R.id.playlistsButton).setOnClickListener { showPlaylists() }
@@ -111,20 +117,23 @@ class MainActivity : EnginehostActivity() {
         super.onSaveInstanceState(outState)
         outState.putString("home.shortShelf", shortShelfKey)
         if (::browser.isInitialized) browser.saveState(outState)
-        page?.game?.let { outState.putString(STATE_PANE_GAME, it.absolutePath) }
+        (page?.game?.absolutePath ?: restoredPaneGame)?.let { outState.putString(STATE_PANE_GAME, it) }
     }
 
     /**
-     * From 840dp wide the list and the selected game's page sit side by side (tracker#234): choosing a
-     * game moves the pane instead of pushing a screen. The pane is the same [GamePage] the narrow
-     * window opens as [GameActivity].
+     * A wide and tall window can show the selected game beside the library. A short handheld
+     * opens the same [GamePage] in [GameActivity], using the full window for both library and details.
+     * Even an expanded library fills its window until a game is chosen.
      */
-    private fun setUpPane(savedInstanceState: Bundle?) {
+    private fun setUpPane() {
         val pane = findViewById<FrameLayout>(R.id.gamePane)
-        pane.visibility = View.VISIBLE
+        pane.visibility = View.GONE
         val view = layoutInflater.inflate(R.layout.activity_game, pane, false)
-        // The list is still on screen, so the page needs no way back.
-        view.findViewById<View>(R.id.backButton).visibility = View.GONE
+        // The same visible Back action closes the pane; hardware Back/B does so too.
+        view.findViewById<View>(R.id.backButton).setOnClickListener { closePane() }
+        paneBack = object : OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() = closePane()
+        }.also { onBackPressedDispatcher.addCallback(this, it) }
         view.visibility = View.GONE
         pane.addView(view)
         pageView = view
@@ -137,30 +146,66 @@ class MainActivity : EnginehostActivity() {
             },
             onLibraryChanged = { browser.reloadSoon() },
         )
-        savedInstanceState?.getString(STATE_PANE_GAME)?.let { showInPane(File(it), focus = false) }
+        restoredPaneGame?.let { showInPane(File(it), focus = false) }
     }
 
     private fun showInPane(game: File, focus: Boolean) {
         val shown = page ?: return
         val generation = ++paneGeneration
+        val pane = findViewById<View>(R.id.gamePane)
+        if (pane.visibility != View.VISIBLE) {
+            libraryFocusBeforePane = currentFocus
+        } else if (currentFocus?.let { focus -> !isInsidePane(focus, pane) } == true) {
+            libraryFocusBeforePane = currentFocus
+        }
         shown.show(game)
+        restoredPaneGame = null
         pageView?.visibility = View.VISIBLE
-        findViewById<View>(R.id.gamePaneEmpty).visibility = View.GONE
+        pane.visibility = View.VISIBLE
+        paneBack?.isEnabled = true
         if (focus) shown.playButton.post {
             if (generation == paneGeneration && pageView?.isShown == true) shown.focusTarget().requestFocus()
         }
     }
 
+    private fun isInsidePane(view: View, pane: View): Boolean {
+        var current: View? = view
+        while (current != null) {
+            if (current === pane) return true
+            current = current.parent as? View
+        }
+        return false
+    }
+
     private fun closePane() {
-        paneGeneration++
+        val generation = ++paneGeneration
+        restoredPaneGame = null
+        paneBack?.isEnabled = false
         page?.clear()
         pageView?.visibility = View.GONE
-        findViewById<View>(R.id.gamePaneEmpty).visibility = View.VISIBLE
+        val pane = findViewById<View>(R.id.gamePane)
+        pane.visibility = View.GONE
+        val prior = libraryFocusBeforePane
+        libraryFocusBeforePane = null
+        if (!grid.isInTouchMode) grid.post {
+            // A shelf may have been rebuilt, or a game removed. Never focus a detached view.
+            if (generation == paneGeneration && pane.visibility != View.VISIBLE) {
+                val target = PanePolicy.returnFocus(
+                    prior,
+                    usable = { it.isAttachedToWindow && it.isShown && it.isFocusable },
+                    fallback = ::primaryAction,
+                )
+                if (target?.requestFocus() != true) primaryAction()?.requestFocus()
+            }
+        }
     }
 
     /** A game chosen from the list or a shelf: its page in the pane when there is one, else its own screen. */
     private fun openGame(game: File) {
-        if (page != null) showInPane(game, focus = true) else startActivity(GameActivity.intent(this, game))
+        if (page != null) showInPane(game, focus = true) else {
+            restoredPaneGame = null
+            startActivity(GameActivity.intent(this, game))
+        }
     }
 
     private fun showFavouriteAction(game: GameRow) {
@@ -320,7 +365,7 @@ class MainActivity : EnginehostActivity() {
 
     /**
      * Home's shelves (tracker#236): Continue playing, Favourites, Recently added, and engine lines, above
-     * the list while nothing narrows it. A window under 480dp tall (a handheld held sideways) has
+     * the list while nothing narrows it. A window under 600dp tall (a handheld held sideways) has
      * room for one, so the heading lets the user select which shelf to show. The pad reaches a shelf by pressing up
      * from the list.
      */
@@ -425,7 +470,7 @@ class MainActivity : EnginehostActivity() {
             }
         }
         scroll.visibility = if (visibleShelves.isEmpty()) View.GONE else View.VISIBLE
-        val shelfHeight = if (visibleShelves.size > 2) {
+        val shelfHeight = if (short || visibleShelves.size > 2) {
             (resources.configuration.screenHeightDp * resources.displayMetrics.density / 3).toInt()
         } else ViewGroup.LayoutParams.WRAP_CONTENT
         if (scroll.layoutParams.height != shelfHeight) {

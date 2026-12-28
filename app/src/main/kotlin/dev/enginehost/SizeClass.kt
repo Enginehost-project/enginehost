@@ -18,8 +18,12 @@ object SizeClass {
     /** Leave most of the real window for the detail pane, not the category rail. */
     fun settingsRailWidthDp(widthDp: Int): Int = (widthDp * 0.30f).toInt().coerceIn(180, 252)
 
-    /** Under this height a window is short: Home shows one shelf instead of two. */
-    const val SHORT_HEIGHT_DP = 480
+    /** Short windows show one shelf and keep game details as a separate screen. */
+    const val SHORT_HEIGHT_DP = 600
+
+    /** A detail pane must have both width and height; it is shown only after a game is chosen. */
+    fun gamePane(widthDp: Int, heightDp: Int): Boolean =
+        widthDp >= EXPANDED_MIN_DP && heightDp >= SHORT_HEIGHT_DP && widthDp > heightDp
 
     /**
      * How many columns of at least [minColumnPx] fit in [widthPx], and always one. A grid sizes
