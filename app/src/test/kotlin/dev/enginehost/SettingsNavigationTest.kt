@@ -66,4 +66,43 @@ class SettingsNavigationTest {
             assertTrue(nav.back())
         }
     }
+
+    @Test fun focusedRailCategoryOpensItselfNotTheStaleSelection() {
+        val nav = SettingsNavigation(true, "storage", true, false)
+        assertTrue(nav.enterFocused("updates"))
+        assertEquals("updates", nav.selected)
+        assertTrue(nav.enterFocused("text"))
+        assertEquals("text", nav.selected)
+        assertTrue(nav.categoriesVisible)
+        assertTrue(nav.detailVisible)
+    }
+
+    @Test fun hiddenUnknownAndCompactEntryDoNotMutate() {
+        val wide = SettingsNavigation(true, "updates", true, false)
+        assertFalse(wide.enterFocused("privacy"))
+        assertFalse(wide.enterFocused("unknown"))
+        assertFalse(wide.enterFocused(null))
+        assertEquals("updates", wide.selected)
+        val compact = SettingsNavigation(false, "storage", false, false)
+        assertFalse(compact.enterFocused("updates"))
+        assertEquals("storage", compact.selected)
+        assertFalse(compact.detailOpen)
+        assertTrue(compact.categoriesVisible)
+        assertFalse(compact.detailVisible)
+    }
+
+    @Test fun enteredCategoryPersistsAcrossPortraitAndReentry() {
+        val wide = SettingsNavigation(true, "storage", true, true)
+        assertTrue(wide.enterFocused("privacy"))
+        assertTrue(wide.enterFocused("privacy"))
+        assertEquals("privacy", wide.selected)
+        val portrait = SettingsNavigation(false, wide.selected, wide.detailOpen, true)
+        assertEquals("privacy", portrait.selected)
+        assertTrue(portrait.detailVisible)
+        assertTrue(portrait.back())
+        assertEquals("privacy", portrait.selected)
+        assertFalse(portrait.enterFocused("about"))
+        assertEquals("privacy", portrait.selected)
+        assertTrue(portrait.categoriesVisible)
+    }
 }

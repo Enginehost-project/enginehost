@@ -23,6 +23,9 @@ internal class SettingsNavigation(
         return true
     }
 
+    /** Explicit controller entry from a focused rail category: wide only; unknown, hidden or compact leave state untouched. */
+    fun enterFocused(id: String?): Boolean = wide && id != null && select(id)
+
     fun back(): Boolean {
         if (wide || !detailOpen) return false
         detailOpen = false

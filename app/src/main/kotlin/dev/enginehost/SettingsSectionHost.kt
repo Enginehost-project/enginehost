@@ -10,6 +10,7 @@ import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -65,10 +66,43 @@ internal class SettingsSectionHost(
         setBackgroundColor(AccentViewInflater.colour(context, R.color.eh_outline))
     }
     val root = object : LinearLayout(context) {
+        private val consumedRailKeys = mutableMapOf<Pair<Int, Int>, Long>()
+        private val rtl get() = layoutDirection == View.LAYOUT_DIRECTION_RTL
+
+        /** A deliberate DPAD press toward the detail pane from a focused rail
+         * category opens that category; its whole key sequence is consumed. */
+        override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+            val key = event.keyCode
+            val identity = event.deviceId to key
+            val consumedDown = consumedRailKeys[identity]
+            if (consumedDown == event.downTime) {
+                if (event.action == KeyEvent.ACTION_UP) {
+                    consumedRailKeys.remove(identity)
+                    return true
+                }
+                if (event.action == KeyEvent.ACTION_DOWN) return true
+            } else if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                consumedRailKeys.remove(identity)
+            }
+            val toDetail = if (rtl) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
+            if (navigation.wide && key == toDetail && event.action == KeyEvent.ACTION_DOWN &&
+                event.repeatCount == 0 && event.hasNoModifiers() && enterFocusedCategory()) {
+                consumedRailKeys[identity] = event.downTime
+                return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
+
         override fun focusSearch(focused: View?, direction: Int): View? {
             if (navigation.wide && focused != null) {
-                if (direction == View.FOCUS_LEFT && belongsTo(focused, activeGroup)) return activeCategory
-                if (direction == View.FOCUS_RIGHT && buttons.values.any { it === focused }) return firstDetail()
+                val toDetail = if (rtl) View.FOCUS_LEFT else View.FOCUS_RIGHT
+                val toRail = if (rtl) View.FOCUS_RIGHT else View.FOCUS_LEFT
+                if (direction == toRail && belongsTo(focused, activeGroup)) return activeCategory
+                if (direction == toDetail && buttons.values.any { it === focused }) {
+                    // A focus query cannot choose a category. Do not return a
+                    // detail from the stale selection when another rail row has focus.
+                    return if (focused === buttons[selected]) firstDetail() ?: focused else focused
+                }
             }
             return super.focusSearch(focused, direction)
         }
@@ -155,12 +189,7 @@ internal class SettingsSectionHost(
                     setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_chevron, 0)
                     compoundDrawableTintList = android.content.res.ColorStateList.valueOf(AccentViewInflater.colour(context, R.color.eh_text_secondary))
                 }
-                setOnClickListener {
-                    if (!navigation.select(section.id)) return@setOnClickListener
-                    render()
-                    scroll.scrollTo(0, 0)
-                    if (!isInTouchMode) firstDetail()?.requestFocus()
-                }
+                setOnClickListener { if (navigation.select(section.id)) showSelected() }
             }
             categoryList.addView(button, LinearLayout.LayoutParams(-1, -2).apply {
                 if (navigation.wide) topMargin = dim(R.dimen.eh_space_xs)
@@ -220,6 +249,22 @@ internal class SettingsSectionHost(
         val candidates = ArrayList<View>()
         activeGroup?.addFocusables(candidates, View.FOCUS_FORWARD, View.FOCUSABLES_ALL)
         return candidates.firstOrNull { it.isShown && it.isEnabled }
+    }
+
+    /** The one path for showing the selected category: render it, reset the
+     * detail scroll and, for controllers, focus that category's own first detail. */
+    private fun showSelected() {
+        render()
+        scroll.scrollTo(0, 0)
+        if (!root.isInTouchMode) firstDetail()?.requestFocus()
+    }
+
+    private fun enterFocusedCategory(): Boolean {
+        val focused = root.findFocus()?.takeIf { it.isShown && it.isEnabled }
+        val id = buttons.entries.firstOrNull { it.value === focused }?.key
+        if (!navigation.enterFocused(id)) return false
+        showSelected()
+        return true
     }
 
     private fun render() {
