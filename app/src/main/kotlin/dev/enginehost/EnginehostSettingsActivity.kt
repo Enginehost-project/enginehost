@@ -13,6 +13,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.widget.SwitchCompat
 import androidx.activity.OnBackPressedCallback
+import androidx.lifecycle.ViewModelProvider
 import java.io.File
 
 /**
@@ -37,6 +38,10 @@ class EnginehostSettingsActivity : EnginehostActivity() {
     private lateinit var browserStartLocation: TextView
     private lateinit var updateCheck: PluginUpdateCheck
     private lateinit var tokenStore: GithubTokenStore
+
+    /** The app-update check's state, kept over rotation by [AppUpdateCheckViewModel]. */
+    private val checks by lazy { ViewModelProvider(this)[AppUpdateCheckViewModel::class.java].model }
+    private val appUpdateObserver: (CheckStatus<AppUpdate.Info>) -> Unit = { renderAppUpdate(it) }
 
     /** Engine families with an installed plugin, in the order their rows are shown. */
     private var engines: List<String> = emptyList()
@@ -241,11 +246,13 @@ class EnginehostSettingsActivity : EnginehostActivity() {
         showPendingMoveError()
         refresh()
         showDroidtop()
+        checks.attach(appUpdateObserver)
         endHandOver?.invoke()
     }
 
     override fun onPause() {
         if (visibleSettings === this) visibleSettings = null
+        checks.detach(appUpdateObserver)
         dismissMoveProgress()
         moveErrorSheet?.dismiss()
         moveErrorSheet = null
@@ -339,32 +346,48 @@ class EnginehostSettingsActivity : EnginehostActivity() {
     private fun choose(title: Int, actions: List<Pair<String, () -> Unit>>) = choose(getString(title), actions)
 
     private fun checkAppUpdate() {
-        val row = findViewById<View>(R.id.appVersionRow)
-        row.isEnabled = false
-        findViewById<TextView>(R.id.lastCheckedValue).setText(R.string.app_update_checking)
+        // One check at a time, and none while an install is with the system.
+        if (sessionEnd != null || endHandOver != null) return
+        if (!checks.begin()) return
         // "Check now" is the whole pass -- plugins, detection rules and the
         // app -- so the home screen's notice is current afterwards too. The
-        // pass reads the newest build first and says it here; this screen
-        // used to fetch it a second time on its own.
-        updateCheck.run(onApp = { result -> Async.onMain(this) { showAppUpdate(result) } }) { }
+        // pass reads the newest build first and says it here. It holds the
+        // application and the retained model, never this screen, so rotating
+        // mid-check loses nothing; the answer lands once, on the main thread.
+        val app = applicationContext
+        val model = checks
+        PluginUpdateCheck(app).run(onApp = { result -> Async.onMain(app) { model.complete(result) } }) { }
     }
 
-    private fun showAppUpdate(result: Result<AppUpdate.Info>) {
-        findViewById<View>(R.id.appVersionRow).isEnabled = true
+    /** The About row's status while a check is pending or ended without a newer build; null when the last attempt time is the status. */
+    private fun appUpdateStatus(): Int? = when (val state = checks.state) {
+        CheckStatus.Checking -> R.string.app_update_checking
+        is CheckStatus.Completed -> state.result.fold(
+            onSuccess = { info -> if (info.versionCode > AppUpdate.installedVersionCode(this)) null else R.string.app_update_none },
+            onFailure = { R.string.app_update_check_failed },
+        )
+        CheckStatus.Idle -> null
+    }
+
+    /** Draws the check's state into the About row and the Install button; only the resumed screen is attached. */
+    private fun renderAppUpdate(state: CheckStatus<AppUpdate.Info>) {
+        findViewById<View>(R.id.appVersionRow).isEnabled =
+            state !is CheckStatus.Checking && sessionEnd == null && endHandOver == null
         refreshLastChecked()
-        val installButton = findViewById<Button>(R.id.installAppUpdateButton)
-        result.onSuccess { info ->
-            if (info.versionCode > AppUpdate.installedVersionCode(this)) {
-                installButton.visibility = View.VISIBLE
-                installButton.isEnabled = sessionEnd == null
-                if (sessionEnd == null) installButton.text = getString(R.string.app_update_install, info.versionName)
-                installButton.setOnClickListener { startAppInstall(info) }
-            } else {
-                installButton.visibility = View.GONE
-                Toast.makeText(this, R.string.app_update_none, Toast.LENGTH_LONG).show()
+        val button = findViewById<Button>(R.id.installAppUpdateButton)
+        val info = when (state) {
+            is CheckStatus.Completed -> state.result.getOrNull()
+            else -> null
+        }?.takeIf { it.versionCode > AppUpdate.installedVersionCode(this) }
+        when {
+            info != null -> {
+                button.visibility = View.VISIBLE
+                button.isEnabled = sessionEnd == null
+                button.text = getString(R.string.app_update_install, info.versionName)
+                button.setOnClickListener { startAppInstall(info) }
             }
-        }.onFailure {
-            Toast.makeText(this, R.string.app_update_check_failed, Toast.LENGTH_LONG).show()
+            state == CheckStatus.Idle && sessionEnd != null -> Unit
+            else -> button.visibility = View.GONE
         }
     }
 
@@ -372,6 +395,7 @@ class EnginehostSettingsActivity : EnginehostActivity() {
     private var sessionEnd: ((String) -> Unit)? = null
 
     private fun startAppInstall(info: AppUpdate.Info) {
+        if (sessionEnd != null || checks.state is CheckStatus.Checking) return
         val installButton = findViewById<Button>(R.id.installAppUpdateButton)
         installButton.isEnabled = false
         val ended: (String) -> Unit = { message ->
@@ -379,6 +403,8 @@ class EnginehostSettingsActivity : EnginehostActivity() {
             Toast.makeText(this, message, Toast.LENGTH_LONG).show()
         }
         sessionEnd = ended
+        // The candidate is in use: rotation must not offer Install again for this download.
+        checks.clear()
         AppUpdate.addSessionEndListener(ended)
         AppUpdate.downloadAndInstall(
             this,
@@ -404,10 +430,7 @@ class EnginehostSettingsActivity : EnginehostActivity() {
         sessionEnd?.let(AppUpdate::removeSessionEndListener)
         sessionEnd = null
         endHandOver = null
-        findViewById<Button>(R.id.installAppUpdateButton).apply {
-            isEnabled = true
-            text = getString(R.string.app_update_install, info.versionName)
-        }
+        checks.restore(info)
     }
 
     override fun onDestroy() {
@@ -770,6 +793,10 @@ class EnginehostSettingsActivity : EnginehostActivity() {
 
     private fun refreshLastChecked() {
         val last = updateCheck.lastAttempt
+        appUpdateStatus()?.let { status ->
+            findViewById<TextView>(R.id.lastCheckedValue).setText(status)
+            return
+        }
         findViewById<TextView>(R.id.lastCheckedValue).text = if (last == null) {
             getString(R.string.updates_never_checked)
         } else {
