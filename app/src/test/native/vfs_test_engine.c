@@ -24,6 +24,8 @@
 #include "enginehost_vfs.h"
 
 int vfs_test_mount(const char *virtual_root, const char *real_root, int which, int writable);
+void vfs_test_fail_next_write(void);
+extern int __real_close(int fd);
 const struct enginehost_vfs_table *ehvfs_table(void);
 void vfs_test_watch_exit(void);
 int vfs_test_exit_status(void);
@@ -66,7 +68,11 @@ static char *read_all(const char *path) {
 }
 
 int main(void) {
-    char base[] = "/tmp/enginehost-vfs-XXXXXX";
+    char base[4096];
+    const char *tmp = getenv("TMPDIR");
+    if (tmp == NULL || tmp[0] == '\0') tmp = "/tmp";
+    int base_length = snprintf(base, sizeof base, "%s/enginehost-vfs-XXXXXX", tmp);
+    if (base_length < 0 || (size_t) base_length >= sizeof base) return 2;
     if (mkdtemp(base) == NULL) {
         perror("mkdtemp");
         return 2;
@@ -84,6 +90,8 @@ int main(void) {
     write_real(path, "0123456789");
     snprintf(path, sizeof path, "%s/old.sav", save);
     write_real(path, "abcdef");
+    snprintf(path, sizeof path, "%s/raw-old.sav", save);
+    write_real(path, "raw committed");
 
     /* Unbound: the forwarder is libc, and the virtual roots do not exist. */
     errno = 0;
@@ -207,6 +215,57 @@ int main(void) {
     }
     text = read_all(path);
     CHECK(text != NULL && strcmp(text, "abXYef!") == 0);
+
+    /* A failed buffered flush must not replace an existing save. */
+    vfs_test_fail_next_write();
+    f = fopen(SAVE "/old.sav", "wb");
+    CHECK(f != NULL);
+    if (f != NULL) {
+        char buffer[1024];
+        CHECK(setvbuf(f, buffer, _IOFBF, sizeof buffer) == 0);
+        CHECK(fputs("incomplete", f) >= 0);
+        errno = 0;
+        CHECK(fclose(f) == EOF && errno == ENOSPC);
+    }
+    text = read_all(SAVE "/old.sav");
+    CHECK(text != NULL && strcmp(text, "abXYef!") == 0);
+
+    /* A prior stdio write error remains a failed save even if fclose itself
+       has no bytes left to flush. A newly staged save must stay invisible. */
+    vfs_test_fail_next_write();
+    f = fopen(SAVE "/failed.sav", "wb");
+    CHECK(f != NULL);
+    if (f != NULL) {
+        CHECK(setvbuf(f, NULL, _IONBF, 0) == 0);
+        CHECK(fputs("incomplete", f) == EOF && ferror(f));
+        CHECK(fclose(f) == EOF);
+    }
+    errno = 0;
+    CHECK(stat(SAVE "/failed.sav", &info) == -1 && errno == ENOENT);
+    errno = 0;
+    CHECK(stat(SAVE "/failed.sav.isolated-write", &info) == -1 && errno == ENOENT);
+    /* Retrying the same staged path works normally. */
+    f = fopen(SAVE "/failed.sav", "wb");
+    CHECK(f != NULL);
+    if (f != NULL) {
+        CHECK(fputs("retried", f) >= 0);
+        CHECK(fclose(f) == 0);
+    }
+    text = read_all(SAVE "/failed.sav");
+    CHECK(text != NULL && strcmp(text, "retried") == 0);
+
+    /* A descriptor closed by an unwrapped library must not commit a stage
+       when the later wrapped close reports EBADF. */
+    fd = open(SAVE "/raw-old.sav", O_WRONLY | O_TRUNC);
+    CHECK(fd >= 0);
+    if (fd >= 0) {
+        CHECK(write(fd, "incomplete", 10) == 10);
+        CHECK(__real_close(fd) == 0);
+        errno = 0;
+        CHECK(close(fd) == -1 && errno == EBADF);
+    }
+    text = read_all(SAVE "/raw-old.sav");
+    CHECK(text != NULL && strcmp(text, "raw committed") == 0);
 
     /* open/close write, the replace-by-rename save pattern, directories. */
     fd = open(SAVE "/tmp.bin", O_WRONLY | O_CREAT | O_TRUNC, 0644);

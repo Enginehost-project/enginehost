@@ -17,6 +17,11 @@
 #include "isolated_vfs.h"
 
 static char g_real[2][1024];
+static int g_fail_next_write;
+
+void vfs_test_fail_next_write(void) {
+    g_fail_next_write = 1;
+}
 
 static void real_path(void *context, const char *relative, char *out) {
     const char *root = g_real[(intptr_t) context];
@@ -36,6 +41,12 @@ static int fake_open_write(void *context, const char *relative) {
     real_path(context, relative, path);
     strncat(path, ".isolated-write", sizeof path - strlen(path) - 1);
     int fd = open(path, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (fd >= 0 && g_fail_next_write) {
+        g_fail_next_write = 0;
+        close(fd);
+        /* The stage exists but the descriptor fails writes with real ENOSPC. */
+        fd = open("/dev/full", O_RDWR | O_CLOEXEC);
+    }
     return fd < 0 ? -errno : fd;
 }
 

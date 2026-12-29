@@ -33,7 +33,11 @@ static uint32_t get_u32(int fd, off_t offset) {
 }
 
 int main(void) {
-    char path[] = "/tmp/enginehost-ring-XXXXXX";
+    char path[4096];
+    const char *tmp = getenv("TMPDIR");
+    if (tmp == NULL || tmp[0] == '\0') tmp = "/tmp";
+    int path_length = snprintf(path, sizeof path, "%s/enginehost-ring-XXXXXX", tmp);
+    if (path_length < 0 || (size_t) path_length >= sizeof path) return 2;
     int fd = mkstemp(path);
     if (fd < 0) return 2;
     unlink(path);

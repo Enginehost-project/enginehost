@@ -357,12 +357,16 @@ static void forget_parent_listing(int mount, const char *relative) {
     }
 }
 
+static void discard_pending(struct pending *p) {
+    free(p->relative);
+    free(p);
+}
+
 static int commit(struct pending *p) {
     const struct ehvfs_broker *broker = &g_mounts[p->mount].broker;
     int result = broker->commit_write(broker->context, p->relative);
     forget_parent_listing(p->mount, p->relative);
-    free(p->relative);
-    free(p);
+    discard_pending(p);
     return result;
 }
 
@@ -475,10 +479,15 @@ static int vfs_close(int fd) {
     pthread_mutex_unlock(&g_lock);
     int closed = close(fd);
     if (p == NULL) return closed;
+    if (closed < 0) {
+        int saved = errno;
+        discard_pending(p);
+        errno = saved;
+        return closed;
+    }
     pthread_mutex_lock(&g_lock);
     int committed = commit(p);
     pthread_mutex_unlock(&g_lock);
-    if (closed < 0) return closed;
     return committed < 0 ? fail(committed) : 0;
 }
 
@@ -535,10 +544,7 @@ static FILE *vfs_fopen(const char *path, const char *mode) {
         pthread_mutex_lock(&g_lock);
         struct pending *p = take_pending(fd);
         pthread_mutex_unlock(&g_lock);
-        if (p != NULL) {
-            free(p->relative);
-            free(p);
-        }
+        if (p != NULL) discard_pending(p);
         close(fd);
         errno = saved;
     }
@@ -551,12 +557,21 @@ static int vfs_fclose(FILE *stream) {
     pthread_mutex_lock(&g_lock);
     struct pending *p = fd >= 0 ? take_pending(fd) : NULL;
     pthread_mutex_unlock(&g_lock);
+    // A prior stdio error or a failed final flush means the staged save is
+    // incomplete. Never replace the previously committed file in either case.
+    // The broker keeps the uncommitted stage hidden and a retry reopens it.
+    int stream_failed = p != NULL && ferror(stream);
     int closed = fclose(stream);
     if (p == NULL) return closed;
+    if (closed != 0 || stream_failed) {
+        int saved = closed != 0 ? errno : EIO;
+        discard_pending(p);
+        errno = saved;
+        return EOF;
+    }
     pthread_mutex_lock(&g_lock);
     int committed = commit(p);
     pthread_mutex_unlock(&g_lock);
-    if (closed != 0) return closed;
     if (committed < 0) {
         errno = -committed;
         return EOF;
