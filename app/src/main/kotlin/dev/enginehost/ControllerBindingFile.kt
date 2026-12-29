@@ -37,7 +37,7 @@ internal class ControllerBindingFile private constructor(directory: File) : Bind
     private val guard = File(directory, "$NAME.lock")
     private val writing = Any()
 
-    @Volatile private var cache: Map<String, Any>? = null
+    private val cache = VersionedCache { load() }
 
     /** Held for its lifetime: an observer that is collected stops watching. */
     @Suppress("DEPRECATION", "unused") // The File constructor is API 29; this app runs from 26.
@@ -46,11 +46,11 @@ internal class ControllerBindingFile private constructor(directory: File) : Bind
         FileObserver.MOVED_TO or FileObserver.CLOSE_WRITE or FileObserver.DELETE,
     ) {
         override fun onEvent(event: Int, path: String?) {
-            if (path == NAME) cache = null
+            if (path == NAME) cache.invalidate()
         }
     }.also(FileObserver::startWatching)
 
-    private fun values(): Map<String, Any> = cache ?: load().also { cache = it }
+    private fun values(): Map<String, Any> = cache.get()
 
     private fun load(): Map<String, Any> {
         val text = runCatching { file.readText() }.getOrNull() ?: return emptyMap()
@@ -71,12 +71,14 @@ internal class ControllerBindingFile private constructor(directory: File) : Bind
                 handle.channel.lock().use {
                     // Loaded inside the lock, not from the cache: another
                     // process may have written since this one last looked.
+                    val stamp = cache.generation()
                     val next = load().toMutableMap().also(change)
                     val json = JSONObject()
                     next.forEach { (key, value) -> json.put(key, value) }
                     temporary.writeText(json.toString())
                     check(temporary.renameTo(file)) { "Could not replace $file" }
-                    cache = next
+                    // Kept only if no observer invalidation arrived since the stamp.
+                    cache.publish(stamp, next)
                 }
             }
         }
