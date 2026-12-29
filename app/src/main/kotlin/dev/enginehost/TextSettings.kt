@@ -35,6 +35,27 @@ class TextSettings(context: Context) {
         set(value) = prefs.edit().putString(TRANSLATOR_MODEL, value.trim()).apply()
 
     /**
+     * Publishes the translator's four settings together instead of temporarily writing a new setup
+     * alongside a stale `translate` ([TranslationRequest.active]).
+     */
+    fun saveTranslator(endpoint: String, model: String, target: String, enabled: Boolean) {
+        prefs.edit()
+            .putString(TRANSLATOR_ENDPOINT, endpoint.trim())
+            .putString(TRANSLATOR_MODEL, model.trim())
+            .putString(TRANSLATE_INTO, target.trim())
+            .putBoolean(TRANSLATE, enabled)
+            .apply()
+    }
+
+    /** A translator is set up: a usable address, a model and a language. The key is optional. */
+    val translatorReady: Boolean
+        get() = TranslationRequest.ready(translatorEndpoint, translatorModel, translateInto)
+
+    /** Translating is on and ready; a stale `translate` without a setup counts as off. */
+    val translating: Boolean
+        get() = TranslationRequest.active(translate, translatorEndpoint, translatorModel, translateInto)
+
+    /**
      * The voice model that reads aloud ([VoiceModels]), by id; empty for the device's own voices
      * ([GameSpeech]), which need no download.
      */

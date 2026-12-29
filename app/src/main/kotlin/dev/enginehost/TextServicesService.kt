@@ -45,7 +45,7 @@ class TextServicesService : Service() {
         val settings = TextSettings(this)
         val target = settings.translateInto
         val service = settings.translatorEndpoint.trim()
-        if (!settings.translate || target.isBlank() || service.isEmpty()) return
+        if (!settings.translating) return
         val text = cache.get(game, line.id, line.text, target, service) ?: run {
             val started = SystemClock.elapsedRealtime()
             val asked = Translator(service, settings.translatorModel, settings.translatorKey.get())

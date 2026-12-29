@@ -2,6 +2,7 @@ package dev.enginehost
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -47,5 +48,26 @@ class TranslationRequestTest {
         assertEquals("Hello!", TranslationRequest.withoutSpeaker("Eileen: Hello!", "Eileen"))
         assertEquals("Hello!", TranslationRequest.withoutSpeaker("Hello!", "Eileen"))
         assertEquals("Lucy: Hi", TranslationRequest.withoutSpeaker("Lucy: Hi", null))
+    }
+
+    @Test
+    fun `a translator needs a valid address, a model and a language`() {
+        assertTrue(TranslationRequest.ready("http://192.168.1.20:11434/v1", "llama3", "English"))
+        assertTrue(TranslationRequest.ready("https://api.openai.com/v1", " gpt-4o-mini ", " English "))
+        assertFalse(TranslationRequest.ready("", "m", "English"))
+        assertFalse(TranslationRequest.ready("file:///sdcard/x", "m", "English"))
+        assertFalse(TranslationRequest.ready("https://api.openai.com/v1", "", "English"))
+        assertFalse(TranslationRequest.ready("https://api.openai.com/v1", "   ", "English"))
+        assertFalse(TranslationRequest.ready("https://api.openai.com/v1", "m", ""))
+        assertFalse(TranslationRequest.ready("https://api.openai.com/v1", "m", "  "))
+    }
+
+    @Test
+    fun `translating is on only when enabled and ready`() {
+        assertTrue(TranslationRequest.active(true, "http://10.0.0.2:8080/v1", "m", "English"))
+        assertFalse(TranslationRequest.active(false, "http://10.0.0.2:8080/v1", "m", "English"))
+        assertFalse(TranslationRequest.active(true, "", "m", "English"))
+        assertFalse(TranslationRequest.active(true, "http://10.0.0.2:8080/v1", "", "English"))
+        assertFalse(TranslationRequest.active(true, "http://10.0.0.2:8080/v1", "m", " "))
     }
 }

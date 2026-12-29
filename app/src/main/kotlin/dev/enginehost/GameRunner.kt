@@ -199,7 +199,7 @@ object GameRunner {
             TextSettings(context).let {
                 putExtra(RuntimeActivity.EXTRA_READ_ALOUD, it.readAloud)
                 putExtra(RuntimeActivity.EXTRA_MODEL_VOICES, it.readAloud && VoiceModels.find(context, it.voiceModel) != null)
-                putExtra(RuntimeActivity.EXTRA_TRANSLATE, it.translate && it.translatorEndpoint.isNotBlank())
+                putExtra(RuntimeActivity.EXTRA_TRANSLATE, it.translating)
             }
             launchJson?.let { putExtra(RuntimeActivity.EXTRA_CALLER_CONFIG, it) }
             testingJson?.let { putExtra(RuntimeActivity.EXTRA_TESTING_CONFIG, it) }

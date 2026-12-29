@@ -62,6 +62,14 @@ object TranslationRequest {
         return if (trimmed.endsWith("/chat/completions")) trimmed else "$trimmed/chat/completions"
     }
 
+    /** Whether [endpoint], [model] and [target] make a usable translator; the key is optional. */
+    fun ready(endpoint: String, model: String, target: String): Boolean =
+        chatUrl(endpoint) != null && model.isNotBlank() && target.isNotBlank()
+
+    /** Translating is on only when it is also [ready]; a stale `enabled` without a setup is off. */
+    fun active(enabled: Boolean, endpoint: String, model: String, target: String): Boolean =
+        enabled && ready(endpoint, model, target)
+
     fun body(model: String, line: Line, target: String): String {
         val system = "You translate lines of dialogue from a video game into $target. " +
             "Reply with the translation of the user's message and nothing else: no notes, no quotes, " +

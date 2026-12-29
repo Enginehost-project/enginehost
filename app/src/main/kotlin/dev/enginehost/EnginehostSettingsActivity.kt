@@ -162,11 +162,20 @@ class EnginehostSettingsActivity : EnginehostActivity() {
         }
         findViewById<SwitchCompat>(R.id.translateSwitch).apply {
             val text = TextSettings(this@EnginehostSettingsActivity)
-            isChecked = text.translate
+            // A stale "on" without a complete translator shows, and counts, as off.
+            isChecked = text.translating
+            var reverting = false
             setOnCheckedChangeListener { _, checked ->
-                text.translate = checked
-                // Turned on with no service yet: the next thing is to choose one.
-                if (checked && text.translatorEndpoint.isBlank()) showTranslatorSheet()
+                if (reverting) return@setOnCheckedChangeListener
+                if (!checked || text.translatorReady) {
+                    text.translate = checked
+                } else {
+                    // Not set up yet: stay off until a complete setup is saved.
+                    reverting = true
+                    isChecked = false
+                    reverting = false
+                    showTranslatorSheet(enableOnSave = true)
+                }
             }
         }
         findViewById<View>(R.id.translatorRow).setOnClickListener { showTranslatorSheet() }
@@ -779,13 +788,14 @@ class EnginehostSettingsActivity : EnginehostActivity() {
         val text = TextSettings(this)
         val endpoint = text.translatorEndpoint
         val value = findViewById<TextView>(R.id.translatorValue)
-        val plain = if (endpoint.isBlank()) {
-            getString(R.string.translator_none)
-        } else {
-            getString(R.string.translator_value, runCatching { java.net.URI(endpoint).host }.getOrNull() ?: endpoint, text.translateInto)
+        val ready = text.translatorReady
+        val plain = when {
+            endpoint.isBlank() -> getString(R.string.translator_none)
+            !ready -> getString(R.string.translator_incomplete)
+            else -> getString(R.string.translator_value, runCatching { java.net.URI(endpoint).host }.getOrNull() ?: endpoint, text.translateInto)
         }
         value.text = plain
-        if (endpoint.isBlank() || text.translatorModel.isBlank() || !SharedStats.enabled()) return
+        if (!ready || !SharedStats.enabled()) return
         val model = text.translatorModel
         val backend = StatsReport.backendOf(endpoint)
         Async.load(this, work = {
@@ -846,8 +856,9 @@ class EnginehostSettingsActivity : EnginehostActivity() {
      * an OpenAI-compatible endpoint, its model, the language to translate into, and the key if the
      * service needs one. The key is kept in the Keystore and never shown again whole.
      */
-    private fun showTranslatorSheet() {
+    private fun showTranslatorSheet(enableOnSave: Boolean = false) {
         val text = TextSettings(this)
+        val wasOn = text.translating
         fun field(hint: Int, value: String, secret: Boolean = false) = android.widget.EditText(this).apply {
             setHint(hint)
             setSingleLine()
@@ -872,9 +883,12 @@ class EnginehostSettingsActivity : EnginehostActivity() {
                     Toast.makeText(this@EnginehostSettingsActivity, R.string.translator_endpoint_invalid, Toast.LENGTH_LONG).show()
                     return@choice
                 }
-                text.translatorEndpoint = endpoint.text.toString()
-                text.translatorModel = model.text.toString()
-                text.translateInto = into.text.toString()
+                if (model.text.toString().isBlank() || into.text.toString().isBlank()) {
+                    Toast.makeText(this@EnginehostSettingsActivity, R.string.translator_fields_invalid, Toast.LENGTH_LONG).show()
+                    return@choice
+                }
+                text.saveTranslator(endpoint.text.toString(), model.text.toString(), into.text.toString(), enableOnSave || wasOn)
+                findViewById<SwitchCompat>(R.id.translateSwitch).isChecked = text.translating
                 key.text.toString().trim().takeIf { it.isNotEmpty() }?.let(text.translatorKey::set)
                 showTranslatorValue()
                 // A translator set up: the one moment the ratings are asked about.

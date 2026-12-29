@@ -429,6 +429,7 @@
     <string name="translator_row">Translator</string>
     <string name="translator_none">None chosen</string>
     <string name="translator_value">%1$s, into %2$s</string>
+    <string name="translator_incomplete">Setup incomplete</string>
     <string name="translator_message">Any OpenAI-compatible service, with your own account: OpenAI, OpenRouter, or a server on your own network such as Ollama or LM Studio. Lines from your games and character names are sent to it. Translations are kept on this device, so a line is sent once.</string>
     <string name="translator_endpoint_hint">Address, e.g. https://api.openai.com/v1</string>
     <string name="translator_model_hint">Model, e.g. gpt-4o-mini</string>
@@ -438,6 +439,7 @@
     <string name="translator_key_remove">Remove the key</string>
     <string name="translator_save">Save</string>
     <string name="translator_endpoint_invalid">That address is not an http or https address.</string>
+    <string name="translator_fields_invalid">Enter a model and the language to translate into.</string>
     <string name="translator_rated">%1$s · rated %2$s by %3$d</string>
     <string name="translator_popular">%1$s · popular for %2$s</string>
     <string name="rate_row">Rate a voice or translator</string>
