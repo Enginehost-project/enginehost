@@ -302,7 +302,8 @@ key:
   Godot's `user://` such as `godot/app_userdata/<project>` or Ren'Py's save
   directory, that folder, as the engine reported it through
   `EngineHost.reportSaveDirectory` (`EngineSaveFolders`); a core that does not
-  report it leaves the save folder itself) and how it ended (`reason`: `exited` when the
+  report it leaves the save folder itself; a negotiated managed finish always
+  reports the whole admitted root exactly, never an engine's child folder) and how it ended (`reason`: `exited` when the
   game closed, by its own Quit, the in-game menu or `END_GAME`; `crashed` when it
   crashed or failed, or Android stopped it: low memory, a system service it used
   stopping, too much use of the device). On a launch flagged `savesSynced` whose `saveRoot` was not

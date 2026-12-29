@@ -28,6 +28,27 @@ class EngineSaveFoldersTest {
     }
 
     @Test
+    fun managedFinishReportsTheWholePlannedRootEvenWhenTheEngineReportedAChild() {
+        val child = EngineSaveFolders.within(root, File(root, "godot/app_userdata/x"))
+        assertEquals(root.path, EngineSaveFolders.finishFolder(root.path, child, managed = true))
+    }
+
+    @Test
+    fun legacyFinishKeepsTheRecordedContainedFolder() {
+        val child = EngineSaveFolders.within(root, File(root, "godot/app_userdata/x"))
+        assertEquals(child?.path, EngineSaveFolders.finishFolder(root.path, child, managed = false))
+        assertEquals(root.path, EngineSaveFolders.finishFolder(root.path, null, managed = false))
+    }
+
+    @Test
+    fun aManagedMismatchedRootStaysDistinctForTheExactReceiptCheck() {
+        val other = File(root.parentFile, "elsewhere").path
+        // finishFolder never rewrites the planned root; reportManagedChanged's
+        // exact receipt.root.path comparison still refuses a different one.
+        assertEquals(other, EngineSaveFolders.finishFolder(other, File(root, "x"), managed = true))
+    }
+
+    @Test
     fun aRelativePathIsIgnored() {
         assertNull(EngineSaveFolders.within(root, File("godot/app_userdata/x")))
     }

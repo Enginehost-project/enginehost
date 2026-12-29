@@ -36,6 +36,14 @@ object EngineSaveFolders {
         return within(saveRoot, File(text))
     }
 
+    /**
+     * The folder a game's end reports: a managed (negotiated) finish names the
+     * whole planned root exactly, whatever child the engine reported; a legacy
+     * finish keeps the recorded contained folder, else the planned one.
+     */
+    internal fun finishFolder(planned: String, recorded: File?, managed: Boolean): String =
+        if (managed) planned else recorded?.path ?: planned
+
     /** [candidate], canonical, when it is [root] or inside it; else null. */
     internal fun within(root: File, candidate: File): File? {
         if (!candidate.isAbsolute) return null

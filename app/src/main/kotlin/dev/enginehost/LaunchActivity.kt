@@ -671,7 +671,12 @@ class LaunchActivity : EnginehostActivity() {
         // The folder the engine itself named inside the planned one (Godot's
         // user://, Ren'Py's save directory), when it reported one; else the
         // planned folder as before.
-        val folder = EngineSaveFolders.recorded(this, gameFolder, File(planned))?.path ?: planned
+        // A managed finish reports the exact admitted root instead (the receipt requires it).
+        val folder = EngineSaveFolders.finishFolder(
+            planned,
+            if (managedExpected) null else EngineSaveFolders.recorded(this, gameFolder, File(planned)),
+            managedExpected,
+        )
         if (managedExpected) {
             val receipt = managedReceipt
             managedReceipt = null
