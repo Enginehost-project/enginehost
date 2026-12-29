@@ -168,7 +168,8 @@ class GameScanActivity : EnginehostActivity() {
         if (!::browser.isInitialized) return super.hints()
         return super.hints() +
             Hint("X", R.string.hint_filters) { browser.showFilters() } +
-            Hint("Y", R.string.hint_scan_menu) { showScanMenu() }
+            // The scan menu has no button on the screen: the hint is its touch route, so it stays on a touch-first window.
+            Hint("Y", R.string.hint_scan_menu, touchRoute = true) { showScanMenu() }
     }
 
     private fun showRoot(path: String) {

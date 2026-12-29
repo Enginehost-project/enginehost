@@ -596,6 +596,13 @@
     <string name="sort_playtime">Time played</string>
     <string name="settings_title">Settings</string>
     <string name="save_location">Saves</string>
+    <string name="settings_category_saves_detail">Save folders and game browser</string>
+    <string name="settings_category_updates_detail">Core releases and automatic updates</string>
+    <string name="settings_category_appearance_detail">Accent colour</string>
+    <string name="settings_category_launch_detail">Which apps can launch a game</string>
+    <string name="settings_category_reading_detail">Voices and translation services</string>
+    <string name="settings_category_privacy_detail">Shared ratings and activity log</string>
+    <string name="settings_category_about_detail">Enginehost version and app updates</string>
     <string name="choose_folder">Choose folder</string>
     <string name="migrate_saves">Move old saves here</string>
     <string name="use_default_internal">Use internal storage</string>

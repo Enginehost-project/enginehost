@@ -12,6 +12,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.widget.SwitchCompat
+import androidx.activity.OnBackPressedCallback
 import java.io.File
 
 /**
@@ -24,11 +25,10 @@ class EnginehostSettingsActivity : EnginehostActivity() {
     override val destination = Destination.SETTINGS
 
     /** The first setting. */
-    private var sections: SettingsSectionHost? = null
-    private var lastSection = "storage"
+    private lateinit var sections: SettingsSectionHost
 
     override fun primaryAction(): View? =
-        sections?.activeGroup?.let(::firstSelectable) ?: findViewById(R.id.saveRootRow)
+        if (::sections.isInitialized) sections.activeGroup?.let(::firstSelectable) ?: sections.activeCategory else null
 
     private lateinit var store: SaveLocationStore
     private lateinit var location: TextView
@@ -61,11 +61,20 @@ class EnginehostSettingsActivity : EnginehostActivity() {
         val content = layoutInflater.inflate(R.layout.activity_settings, null) as android.widget.ScrollView
         val initialSection = savedInstanceState?.getString("settings-section")
             ?: if (intent.getBooleanExtra(EXTRA_APP_UPDATE, false)) "about" else "storage"
-        lastSection = initialSection
-        sections = SettingsSectionHost.create(this, content, initialSection)
-        sections?.setPrivacyAvailable(SharedStats.enabled())
-        setContentView(sections?.root ?: content)
-        wireBackButton()
+        val initiallyDetail = savedInstanceState?.getBoolean("settings-detail")
+            ?: (SizeClass.settingsCategories(resources.configuration.screenWidthDp) ||
+                intent.getBooleanExtra(EXTRA_APP_UPDATE, false) ||
+                intent.action == "dev.enginehost.CONFIGURE_SAVES")
+        sections = SettingsSectionHost(this, content, initialSection, initiallyDetail, SharedStats.enabled())
+        setContentView(sections.root)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (!sections.back()) {
+                    isEnabled = false
+                    try { onBackPressedDispatcher.onBackPressed() } finally { isEnabled = true }
+                }
+            }
+        })
         location = findViewById(R.id.saveLocationValue)
         engineSaveRows = findViewById(R.id.engineSaveRows)
         browserStartLocation = findViewById(R.id.browserStartValue)
@@ -400,7 +409,8 @@ class EnginehostSettingsActivity : EnginehostActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_ENGINE_FOLDER_TARGET, engineFolderTarget)
-        outState.putString("settings-section", sections?.selected ?: lastSection)
+        outState.putString("settings-section", sections.selected)
+        outState.putBoolean("settings-detail", sections.detailOpen)
     }
 
     @Deprecated("Uses the platform folder picker result API available at the app's minimum SDK")
@@ -713,6 +723,7 @@ class EnginehostSettingsActivity : EnginehostActivity() {
                 .inflate(R.layout.item_engine_save, engineSaveRows, false).also {
                     it.findViewById<TextView>(R.id.engineName).setText(R.string.engine_save_elsewhere)
                     it.setOnClickListener { showEngineSheet() }
+                    sections.applyDetailFocus(it)
                     engineSaveRows.addView(it)
                 }
             val elsewhere = engines.filter { store.overrideFor(it) != null }.map { EngineNames.family(it) }
@@ -820,7 +831,7 @@ class EnginehostSettingsActivity : EnginehostActivity() {
         val enabled = SharedStats.enabled()
         val consent = SharedStats.consent(this)
         findViewById<View>(R.id.privacySection).visibility = if (enabled) View.VISIBLE else View.GONE
-        sections?.setPrivacyAvailable(enabled)
+        sections.setPrivacyAvailable(enabled)
         findViewById<View>(R.id.rateModelsRow).visibility =
             if (enabled && consent == SharedStats.Consent.SHARED) View.VISIBLE else View.GONE
         showingStats = true

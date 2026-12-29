@@ -1,15 +1,19 @@
 package dev.enginehost
 
 import android.os.Bundle
+import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.widget.AdapterView
+import android.widget.HorizontalScrollView
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import kotlin.math.abs
 
 /**
  * Every screen a person moves through in Enginehost, with the [HintRow]
@@ -33,10 +37,25 @@ import androidx.core.content.ContextCompat
  * into Back. A screen gives X and Y a meaning by listing them in [hints].
  * Keys reach these handlers only when no view took them, so a focused
  * view that answers a button itself still gets it first.
+ *
+ * The chrome follows the window it is in ([ShellPolicy]): a wide, short window (a handheld held
+ * sideways) has the destination bar along the top and the hint row always shown; a tall or narrow
+ * one has bottom navigation, and its hint row appears only while the controller is the last input
+ * used ([ModalityTracker]) and goes again when touch returns. This class only watches input to
+ * learn that: it never consumes, delays or synthesises an event, so the pad's presses and releases
+ * reach the handlers below exactly as before.
  */
 abstract class EnginehostActivity : AppCompatActivity() {
 
     private var hintRow: LinearLayout? = null
+
+    /** Where this window puts its destinations, decided when its content is built; a size change recreates the screen. */
+    private var placement = NavPlacement.TOP
+
+    /** A finger is down: a hint strip that is about to hide or change waits, so the tap it is under still lands. */
+    private var touchActive = false
+    private var hintRebuildPending = false
+    private var hintScroller: HorizontalScrollView? = null
 
     /** The view held down by the A press in progress, released and pressed on its up edge. */
     private var pressing: View? = null
@@ -59,7 +78,10 @@ abstract class EnginehostActivity : AppCompatActivity() {
 
     /**
      * This screen's buttons, A first. A screen with a button of its own adds it. L1 and R1 are
-     * printed at the two ends of the tab bar ([DestinationBar]), so the row does not name them again.
+     * printed at the two ends of the top bar ([DestinationBar]), so the row never names them; the
+     * bottom navigation of a tall window prints no glyphs, and L1 and R1 work there all the same.
+     * A button whose action the screen has no other touch control for is marked
+     * [Hint.touchRoute], so a touch-first window that hides the row still shows it.
      */
     protected open fun hints(): List<Hint> = listOf(
         Hint("A", R.string.hint_select) {
@@ -74,9 +96,56 @@ abstract class EnginehostActivity : AppCompatActivity() {
         Destinations.open(this, here, Destinations.neighbour(here, steps))
     }
 
-    /** Redraws the row, for a screen whose buttons depend on what is focused. */
+    /**
+     * Redraws the row, for a screen whose buttons depend on what is focused. While a finger is
+     * down on a bottom-navigation window the redraw waits for it to lift ([endTouch]): the row may
+     * be about to appear or vanish, and doing that under the finger loses the tap or lands it on
+     * whatever moved into its place.
+     */
     protected fun refreshHints() {
+        if (touchActive && placement == NavPlacement.BOTTOM) {
+            hintRebuildPending = true
+            return
+        }
         hintRow?.let(::fill)
+    }
+
+    private fun endTouch() {
+        touchActive = false
+        if (hintRebuildPending) {
+            hintRebuildPending = false
+            hintRow?.let(::fill)
+        }
+    }
+
+    /** Learns what the person is using from an event on its way to the views, and passes nothing on or back. */
+    private fun noteInput(next: InputModality?) {
+        if (ModalityTracker.shared.observe(next)) refreshHints()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            noteInput(InputSource.fromKey(event.source, InputDevice.getDevice(event.deviceId)?.sources ?: 0, event.keyCode))
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_MOVE && ev.isFromSource(InputDevice.SOURCE_JOYSTICK)) {
+            noteInput(InputSource.fromMotion(ev.source, PAD_AXES.maxOf { abs(ev.getAxisValue(it)) }))
+        }
+        return super.dispatchGenericMotionEvent(ev)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            touchActive = true
+            // The modality changes now; the row follows when the finger lifts.
+            noteInput(InputSource.fromTouch())
+        }
+        val handled = super.dispatchTouchEvent(ev)
+        if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) endTouch()
+        return handled
     }
 
     /**
@@ -180,8 +249,10 @@ abstract class EnginehostActivity : AppCompatActivity() {
         if (!hasFocus) {
             heldButtons.clear()
             clearControllerPress()
+            endTouch()
             return
         }
+        refreshHints()
         if (opened) {
             selectPrimaryAction()
         } else {
@@ -296,22 +367,42 @@ abstract class EnginehostActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(background)
         }
-        // A destination screen's tab bar runs along the top, the content under it, the hint row last.
-        destination?.let { here ->
-            column.addView(
-                DestinationBar.create(this, here) { to -> Destinations.open(this, here, to) },
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
-            )
+        // The window's own size decides where a destination screen's bar goes: along the top with the
+        // content under it, or along the bottom under the hint row. Either way the system bars keep
+        // their own room, which the window already leaves outside this column.
+        val size = resources.configuration
+        placement = ShellPolicy.navPlacement(size.screenWidthDp, size.screenHeightDp)
+        val bar = destination?.let { here ->
+            DestinationBar.create(this, here, placement) { to -> Destinations.open(this, here, to) }
+        }
+        val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
+        if (bar != null && placement == NavPlacement.TOP) {
+            column.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, wrap))
         }
         column.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         val row = HintRow.create(this)
-        column.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val scroller = HorizontalScrollView(this).apply {
+            isFillViewport = true
+            isFocusable = false
+            isHorizontalScrollBarEnabled = false
+            addView(row, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, wrap))
+        }
+        hintScroller = scroller
+        column.addView(scroller, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, wrap))
+        if (bar != null && placement == NavPlacement.BOTTOM) {
+            column.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, wrap))
+        }
         hintRow = row
         fill(row)
         return column
     }
 
-    private fun fill(row: LinearLayout) = HintRow.fill(row, hints())
+    /** Draws the hints this window shows now: all of them, or on a touch-first window only the ones touch has no other route to. */
+    private fun fill(row: LinearLayout) {
+        val shown = ShellPolicy.visibleHints(placement, ModalityTracker.shared.current, hints()) { it.touchRoute }
+        HintRow.fill(row, shown, placement == NavPlacement.TOP || ModalityTracker.shared.current == InputModality.CONTROLLER)
+        hintScroller?.visibility = if (shown.isEmpty()) View.GONE else View.VISIBLE
+    }
 
     protected companion object {
         /** A screen's one way to add something (Home's Add games), on the hint row and on Start. */
@@ -322,5 +413,11 @@ abstract class EnginehostActivity : AppCompatActivity() {
 
         /** Taken only by a destination screen, where they move between destinations. */
         val SECTION_BUTTONS = setOf(KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1)
+
+        /** The axes a pad's sticks, hat and triggers report on, read to tell a deliberate move from drift. */
+        private val PAD_AXES = intArrayOf(
+            MotionEvent.AXIS_X, MotionEvent.AXIS_Y, MotionEvent.AXIS_Z, MotionEvent.AXIS_RZ,
+            MotionEvent.AXIS_HAT_X, MotionEvent.AXIS_HAT_Y, MotionEvent.AXIS_LTRIGGER, MotionEvent.AXIS_RTRIGGER,
+        )
     }
 }

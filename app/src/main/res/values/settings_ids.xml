@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="settingsCategoryStorage" type="id" />
+    <item name="settingsCategoryUpdates" type="id" />
+    <item name="settingsCategoryAppearance" type="id" />
+    <item name="settingsCategoryLaunch" type="id" />
+    <item name="settingsCategoryText" type="id" />
+    <item name="settingsCategoryPrivacy" type="id" />
+    <item name="settingsCategoryAbout" type="id" />
+</resources>

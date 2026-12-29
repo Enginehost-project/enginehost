@@ -7,8 +7,14 @@ import android.widget.TextView
 import androidx.annotation.StringRes
 import androidx.core.content.ContextCompat
 
-/** One button's hint: the button as printed, what it does here, and the doing. */
-class Hint(val button: String, @StringRes val label: Int, val press: () -> Unit)
+/**
+ * One button's hint: the button as printed, what it does here, and the doing.
+ *
+ * [touchRoute] marks a hint that is also the only touch route to its action, because the screen
+ * has no button or menu of its own for it. A touch-first window hides the hint strip until the
+ * controller is used ([ShellPolicy.visibleHints]) and keeps these ones, so no action is lost.
+ */
+class Hint(val button: String, @StringRes val label: Int, val touchRoute: Boolean = false, val press: () -> Unit)
 
 /**
  * The row of hints docked under a screen or a sheet: the printed buttons
@@ -26,7 +32,7 @@ object HintRow {
         setPadding(h, 0, h, 0)
     }
 
-    fun fill(row: LinearLayout, hints: List<Hint>) {
+    fun fill(row: LinearLayout, hints: List<Hint>, showGlyphs: Boolean = true) {
         val context = row.context
         row.removeAllViews()
         val space = context.resources.getDimensionPixelSize(R.dimen.eh_space_s)
@@ -44,12 +50,12 @@ object HintRow {
                 contentDescription = context.getString(hint.label)
                 setOnClickListener { hint.press() }
             }
-            pill.addView(TextView(context, null, 0, R.style.Widget_Enginehost_HintGlyph).apply { text = hint.button })
+            if (showGlyphs) pill.addView(TextView(context, null, 0, R.style.Widget_Enginehost_HintGlyph).apply { text = hint.button })
             pill.addView(
                 TextView(context).apply {
                     setText(hint.label)
                     setTextAppearance(R.style.TextAppearance_Enginehost_Caption)
-                    setPadding(space, 0, 0, 0)
+                    setPadding(if (showGlyphs) space else 0, 0, 0, 0)
                 },
             )
             row.addView(pill)
