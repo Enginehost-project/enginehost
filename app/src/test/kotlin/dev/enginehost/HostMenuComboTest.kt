@@ -85,6 +85,94 @@ class HostMenuComboTest {
         assertEquals(emptySet<Int>(), (opened as HostMenuCombo.Verdict.Open).stuck)
     }
 
+    private fun openChord(combo: HostMenuCombo) {
+        combo.down(select)
+        assertTrue(combo.down(start) is HostMenuCombo.Verdict.Open)
+    }
+
+    @Test
+    fun `focus lost while open then no old releases, a fresh full chord opens at once`() {
+        val combo = combo()
+        openChord(combo)
+        combo.focusLost()
+        assertTrue(combo.down(select) is HostMenuCombo.Verdict.Pass)
+        val opened = combo.down(start)
+        assertTrue(opened is HostMenuCombo.Verdict.Open)
+        assertEquals(setOf(select), (opened as HostMenuCombo.Verdict.Open).stuck)
+    }
+
+    @Test
+    fun `late old releases and repeats after focus loss are consumed`() {
+        val combo = combo()
+        openChord(combo)
+        combo.focusLost()
+        assertTrue(combo.down(select, repeated = true) is HostMenuCombo.Verdict.Consume)
+        assertTrue(combo.down(start, repeated = true) is HostMenuCombo.Verdict.Consume)
+        assertTrue(combo.up(start) is HostMenuCombo.Verdict.Consume)
+        assertTrue(combo.up(select) is HostMenuCombo.Verdict.Consume)
+        // Each orphan is spent once; the shortcut then behaves normally.
+        assertTrue(combo.down(select) is HostMenuCombo.Verdict.Pass)
+        assertTrue(combo.down(start) is HostMenuCombo.Verdict.Open)
+    }
+
+    @Test
+    fun `a late old release does not disturb a fresh chord of the other member`() {
+        val combo = combo()
+        openChord(combo)
+        combo.focusLost()
+        assertTrue(combo.down(select) is HostMenuCombo.Verdict.Pass)
+        assertTrue(combo.up(start) is HostMenuCombo.Verdict.Consume)
+        assertTrue(combo.down(start) is HostMenuCombo.Verdict.Open)
+        assertTrue(combo.up(start) is HostMenuCombo.Verdict.Consume)
+        assertTrue(combo.up(select) is HostMenuCombo.Verdict.Consume)
+    }
+
+    @Test
+    fun `after focus loss a new chord still releases and re-arms normally`() {
+        val combo = combo()
+        openChord(combo)
+        combo.focusLost()
+        combo.down(select)
+        combo.down(start)
+        assertTrue(combo.up(start) is HostMenuCombo.Verdict.Consume)
+        assertTrue(combo.up(select) is HostMenuCombo.Verdict.Consume)
+        assertTrue(combo.down(start) is HostMenuCombo.Verdict.Pass)
+        assertTrue(combo.down(select) is HostMenuCombo.Verdict.Open)
+    }
+
+    @Test
+    fun `a member pressed again before the others are released stays suppressed`() {
+        val combo = combo()
+        openChord(combo)
+        assertTrue(combo.up(start) is HostMenuCombo.Verdict.Consume)
+        assertTrue(combo.down(start) is HostMenuCombo.Verdict.Consume)
+        assertTrue(combo.up(select) is HostMenuCombo.Verdict.Consume)
+        combo.focusLost()
+        assertTrue(combo.down(start, repeated = true) is HostMenuCombo.Verdict.Consume)
+        assertTrue(combo.up(start) is HostMenuCombo.Verdict.Consume)
+        assertTrue(combo.down(select) is HostMenuCombo.Verdict.Pass)
+        assertTrue(combo.down(start) is HostMenuCombo.Verdict.Open)
+    }
+
+    @Test
+    fun `focus loss outside an engaged chord changes nothing`() {
+        val combo = combo()
+        combo.focusLost()
+        assertTrue(combo.down(a) is HostMenuCombo.Verdict.Pass)
+        assertTrue(combo.up(a) is HostMenuCombo.Verdict.Pass)
+        // A lone held member stays held: its partner still completes the chord.
+        assertTrue(combo.down(select) is HostMenuCombo.Verdict.Pass)
+        combo.focusLost()
+        assertTrue(combo.down(start) is HostMenuCombo.Verdict.Open)
+        // A repeat of a member with nothing abandoned is still ordinary.
+        val fresh = combo()
+        combo.up(start)
+        combo.up(select)
+        fresh.focusLost()
+        assertTrue(fresh.down(select, repeated = true) is HostMenuCombo.Verdict.Pass)
+        assertTrue(fresh.up(select) is HostMenuCombo.Verdict.Pass)
+    }
+
     @Test
     fun `back opens the host menu on release only`() {
         val back = KeyEvent.KEYCODE_BACK

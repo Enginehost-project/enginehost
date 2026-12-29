@@ -89,9 +89,38 @@ class HostMenuCombo(private val combo: Set<Int>) {
         class Open(val stuck: Set<Int>) : Verdict
     }
 
+    /**
+     * Members that were held when the game's window lost focus with the
+     * chord engaged. The menu dialog takes focus, so their releases (and
+     * key repeats) may reach the dialog and never this class; whichever of
+     * them does arrive late is the old chord's and is consumed. A fresh
+     * ACTION_DOWN of such a member is a new press and clears it.
+     */
+    private val abandoned = LinkedHashSet<Int>()
+
+    /**
+     * The game's window lost focus. With the chord engaged, the held members
+     * are abandoned and the combination re-arms, so a release that went to the
+     * menu instead of here cannot leave the next complete shortcut swallowed.
+     * With no chord engaged this changes nothing: ordinary presses stay held.
+     */
+    fun focusLost() {
+        if (!engaged) return
+        abandoned += held
+        held.clear()
+        engaged = false
+    }
+
     fun down(keyCode: Int, repeated: Boolean = false): Verdict {
         if (combo.isEmpty() || keyCode !in combo) return Verdict.Pass
-        if (engaged) return Verdict.Consume
+        if (keyCode in abandoned) {
+            if (repeated) return Verdict.Consume
+            abandoned -= keyCode
+        }
+        if (engaged) {
+            if (!repeated) held += keyCode
+            return Verdict.Consume
+        }
         if (repeated) return Verdict.Pass
         val alreadyDelivered = held.toSet()
         held += keyCode
@@ -102,6 +131,7 @@ class HostMenuCombo(private val combo: Set<Int>) {
 
     fun up(keyCode: Int): Verdict {
         if (combo.isEmpty() || keyCode !in combo) return Verdict.Pass
+        if (abandoned.remove(keyCode)) return Verdict.Consume
         held -= keyCode
         if (!engaged) return Verdict.Pass
         if (held.isEmpty()) engaged = false

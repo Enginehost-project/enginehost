@@ -80,6 +80,11 @@ class RuntimeInputTap(private val activity: Activity) : InputManager.InputDevice
         pressedProfiles.keys.removeAll { (device, _) -> device == deviceId }
     }
 
+    /** The game's window lost focus: every device's engaged chord is abandoned ([HostMenuCombo.focusLost]). */
+    internal fun windowFocusLost() {
+        combos.values.forEach(HostMenuCombo::focusLost)
+    }
+
     internal fun clearDevices() {
         cache.clear()
         combos.clear()
@@ -237,7 +242,10 @@ private class HostWindowCallback(
     override fun onWindowAttributesChanged(attrs: WindowManager.LayoutParams) =
         delegate.onWindowAttributesChanged(attrs)
     override fun onContentChanged() = delegate.onContentChanged()
-    override fun onWindowFocusChanged(hasFocus: Boolean) = delegate.onWindowFocusChanged(hasFocus)
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        if (!hasFocus) tap.windowFocusLost()
+        delegate.onWindowFocusChanged(hasFocus)
+    }
     override fun onAttachedToWindow() = delegate.onAttachedToWindow()
     override fun onDetachedFromWindow() = delegate.onDetachedFromWindow()
     override fun onPanelClosed(featureId: Int, menu: Menu) = delegate.onPanelClosed(featureId, menu)
