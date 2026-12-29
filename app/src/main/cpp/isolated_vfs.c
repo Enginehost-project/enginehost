@@ -403,6 +403,8 @@ static int copy_into(int from, int to) {
 static int open_in_mount(const struct target *target, int flags, int *out_fd) {
     const struct mount *mount = &g_mounts[target->mount];
     const struct ehvfs_broker *broker = &mount->broker;
+    /* The broker only creates regular files, never directory descriptors. */
+    if ((flags & O_DIRECTORY) && (flags & O_CREAT)) return -EINVAL;
     int access_mode = flags & O_ACCMODE;
     int writes = access_mode != O_RDONLY || (flags & (O_CREAT | O_TRUNC)) != 0;
     struct ehvfs_entry entry;
@@ -410,11 +412,11 @@ static int open_in_mount(const struct target *target, int flags, int *out_fd) {
     int found = lookup(target->mount, target->relative, &entry, canonical);
     if (found < 0 && found != -ENOENT) return found;
     int exists = found == 0;
+    if (exists && (flags & O_DIRECTORY) && entry.kind != EHVFS_KIND_DIRECTORY) return -ENOTDIR;
 
     if (!writes) {
         if (!exists) return -ENOENT;
         if (entry.kind == EHVFS_KIND_DIRECTORY) return -EACCES;
-        if (flags & O_DIRECTORY) return -ENOTDIR;
         int fd = broker->open_read(broker->context, canonical);
         if (fd < 0) return fd;
         *out_fd = fd;

@@ -92,6 +92,8 @@ int main(void) {
     write_real(path, "abcdef");
     snprintf(path, sizeof path, "%s/raw-old.sav", save);
     write_real(path, "raw committed");
+    snprintf(path, sizeof path, "%s/directory-file.sav", save);
+    write_real(path, "committed");
 
     /* Unbound: the forwarder is libc, and the virtual roots do not exist. */
     errno = 0;
@@ -328,6 +330,27 @@ int main(void) {
     }
     text = read_all(SAVE "/blocked.sav");
     CHECK(text != NULL && strcmp(text, "opened after failure") == 0);
+
+    /* File-only writes must not stage or truncate through a directory request. */
+    errno = 0;
+    fd = open(SAVE "/DIRECTORY-FILE.SAV", O_WRONLY | O_DIRECTORY | O_TRUNC);
+    CHECK(fd == -1 && errno == ENOTDIR);
+    if (fd >= 0) CHECK(close(fd) == 0);
+    text = read_all(SAVE "/directory-file.sav");
+    CHECK(text != NULL && strcmp(text, "committed") == 0);
+    errno = 0;
+    fd = open(SAVE "/missing-directory", O_CREAT | O_DIRECTORY | O_RDWR, 0644);
+    CHECK(fd == -1 && errno == EINVAL);
+    if (fd >= 0) CHECK(close(fd) == 0);
+    errno = 0;
+    CHECK(stat(SAVE "/missing-directory", &info) == -1 && errno == ENOENT);
+    errno = 0;
+    fd = open(GAME "/a.txt", O_RDONLY | O_DIRECTORY);
+    CHECK(fd == -1 && errno == ENOTDIR);
+    if (fd >= 0) CHECK(close(fd) == 0);
+    dir = opendir(SAVE);
+    CHECK(dir != NULL);
+    if (dir != NULL) CHECK(closedir(dir) == 0);
 
     /* open/close write, the replace-by-rename save pattern, directories. */
     fd = open(SAVE "/tmp.bin", O_WRONLY | O_CREAT | O_TRUNC, 0644);
