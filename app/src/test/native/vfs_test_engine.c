@@ -266,6 +266,68 @@ int main(void) {
     }
     text = read_all(SAVE "/raw-old.sav");
     CHECK(text != NULL && strcmp(text, "raw committed") == 0);
+    fd = open(SAVE "/raw-old.sav", O_WRONLY | O_TRUNC);
+    CHECK(fd >= 0);
+    if (fd >= 0) {
+        CHECK(write(fd, "retried raw", 11) == 11);
+        CHECK(close(fd) == 0);
+    }
+    text = read_all(SAVE "/raw-old.sav");
+    CHECK(text != NULL && strcmp(text, "retried raw") == 0);
+
+    /* The broker has one staging file per canonical destination. A second
+       writer (even through a case alias) must not truncate the first stage. */
+    f = fopen(SAVE "/old.sav", "wb");
+    CHECK(f != NULL);
+    if (f != NULL) {
+        CHECK(fputs("first writer", f) >= 0);
+        errno = 0;
+        FILE *second = fopen(SAVE "/OLD.SAV", "wb");
+        CHECK(second == NULL && errno == EBUSY);
+        if (second != NULL) (void) fclose(second);
+        CHECK(fclose(f) == 0);
+    }
+    text = read_all(SAVE "/old.sav");
+    CHECK(text != NULL && strcmp(text, "first writer") == 0);
+    f = fopen(SAVE "/OLD.SAV", "wb");
+    CHECK(f != NULL);
+    if (f != NULL) {
+        CHECK(fputs("next writer", f) >= 0);
+        text = read_all(SAVE "/old.sav");
+        CHECK(text != NULL && strcmp(text, "first writer") == 0);
+        CHECK(fclose(f) == 0);
+    }
+    text = read_all(SAVE "/old.sav");
+    CHECK(text != NULL && strcmp(text, "next writer") == 0);
+
+    /* Case aliases of a not-yet-visible file cannot create two pending stages. */
+    fd = open(SAVE "/NewSlot.sav", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    CHECK(fd >= 0);
+    if (fd >= 0) {
+        CHECK(write(fd, "one stage", 9) == 9);
+        errno = 0;
+        int second = open(SAVE "/newslot.sav", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        CHECK(second == -1 && errno == EBUSY);
+        if (second >= 0) (void) close(second);
+        CHECK(close(fd) == 0);
+    }
+    text = read_all(SAVE "/newslot.sav");
+    CHECK(text != NULL && strcmp(text, "one stage") == 0);
+
+    /* A failed underlying open must not leave a writer reservation. */
+    snprintf(path, sizeof path, "%s/blocked.sav.isolated-write", save);
+    CHECK(mkdir(path, 0755) == 0);
+    errno = 0;
+    CHECK(open(SAVE "/blocked.sav", O_WRONLY | O_CREAT | O_TRUNC, 0644) == -1 && errno == EISDIR);
+    CHECK(rmdir(path) == 0);
+    fd = open(SAVE "/blocked.sav", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    CHECK(fd >= 0);
+    if (fd >= 0) {
+        CHECK(write(fd, "opened after failure", 20) == 20);
+        CHECK(close(fd) == 0);
+    }
+    text = read_all(SAVE "/blocked.sav");
+    CHECK(text != NULL && strcmp(text, "opened after failure") == 0);
 
     /* open/close write, the replace-by-rename save pattern, directories. */
     fd = open(SAVE "/tmp.bin", O_WRONLY | O_CREAT | O_TRUNC, 0644);

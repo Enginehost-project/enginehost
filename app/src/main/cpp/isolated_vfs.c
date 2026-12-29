@@ -320,18 +320,28 @@ struct pending {
 
 static struct pending *g_pending;
 
-static void remember_pending(int fd, int mount, const char *relative) {
+/* One broker stage per path. Check case-insensitively even when the
+ * destination does not exist yet and lookup cannot canonicalize its name. */
+static int pending_for_path(int mount, const char *relative) {
+    for (struct pending *p = g_pending; p != NULL; p = p->next) {
+        if (p->mount == mount && strcasecmp(p->relative, relative) == 0) return 1;
+    }
+    return 0;
+}
+
+static int remember_pending(int fd, int mount, const char *relative) {
     struct pending *p = calloc(1, sizeof *p);
-    if (p == NULL) return;
+    if (p == NULL) return -ENOMEM;
     p->relative = strdup(relative);
     if (p->relative == NULL) {
         free(p);
-        return;
+        return -ENOMEM;
     }
     p->fd = fd;
     p->mount = mount;
     p->next = g_pending;
     g_pending = p;
+    return 0;
 }
 
 static struct pending *take_pending(int fd) {
@@ -425,6 +435,7 @@ static int open_in_mount(const struct target *target, int flags, int *out_fd) {
         result = join(parent, leaf, target_relative);
         if (result < 0) return result;
     }
+    if (pending_for_path(target->mount, target_relative)) return -EBUSY;
     int fd = broker->open_write(broker->context, target_relative);
     if (fd < 0) return fd;
     if (exists && !(flags & O_TRUNC)) {
@@ -442,7 +453,11 @@ static int open_in_mount(const struct target *target, int flags, int *out_fd) {
     } else {
         lseek(fd, 0, SEEK_SET);
     }
-    remember_pending(fd, target->mount, target_relative);
+    int remembered = remember_pending(fd, target->mount, target_relative);
+    if (remembered < 0) {
+        close(fd);
+        return remembered;
+    }
     *out_fd = fd;
     return 0;
 }
@@ -476,16 +491,20 @@ static int vfs_open(const char *path, int flags, mode_t mode) {
 static int vfs_close(int fd) {
     pthread_mutex_lock(&g_lock);
     struct pending *p = take_pending(fd);
-    pthread_mutex_unlock(&g_lock);
+    if (p == NULL) {
+        pthread_mutex_unlock(&g_lock);
+        return close(fd);
+    }
+    // Keep new writes out until the current stage is fully closed and
+    // published (or rejected). Otherwise the broker could truncate it.
     int closed = close(fd);
-    if (p == NULL) return closed;
     if (closed < 0) {
         int saved = errno;
         discard_pending(p);
+        pthread_mutex_unlock(&g_lock);
         errno = saved;
         return closed;
     }
-    pthread_mutex_lock(&g_lock);
     int committed = commit(p);
     pthread_mutex_unlock(&g_lock);
     return committed < 0 ? fail(committed) : 0;
@@ -556,20 +575,22 @@ static int vfs_fclose(FILE *stream) {
     int fd = fileno(stream);
     pthread_mutex_lock(&g_lock);
     struct pending *p = fd >= 0 ? take_pending(fd) : NULL;
-    pthread_mutex_unlock(&g_lock);
-    // A prior stdio error or a failed final flush means the staged save is
-    // incomplete. Never replace the previously committed file in either case.
+    if (p == NULL) {
+        pthread_mutex_unlock(&g_lock);
+        return fclose(stream);
+    }
+    // Hold the write reservation through the flush and commit. A prior
+    // stdio error or a failed final flush means the staged save is incomplete.
     // The broker keeps the uncommitted stage hidden and a retry reopens it.
-    int stream_failed = p != NULL && ferror(stream);
+    int stream_failed = ferror(stream);
     int closed = fclose(stream);
-    if (p == NULL) return closed;
     if (closed != 0 || stream_failed) {
         int saved = closed != 0 ? errno : EIO;
         discard_pending(p);
+        pthread_mutex_unlock(&g_lock);
         errno = saved;
         return EOF;
     }
-    pthread_mutex_lock(&g_lock);
     int committed = commit(p);
     pthread_mutex_unlock(&g_lock);
     if (committed < 0) {
