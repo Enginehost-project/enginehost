@@ -883,8 +883,8 @@
     <string name="built_from_label">Built from</string>
     <string name="launch_crashed">Stopped unexpectedly: %1$s.</string>
     <string name="launch_stopped_by_android">Android stopped the game: %1$s.</string>
-    <string name="launch_engine_stale">This game\'s engine needs updating: the one installed has an old signature that Enginehost no longer accepts.</string>
-    <string name="launch_update_engine">Update the engine</string>
+    <string name="launch_engine_stale">The installed core uses an old signature. Update it to play.</string>
+    <string name="launch_update_engine">Update the core</string>
     <string name="game_stopped_title">%1$s stopped</string>
     <string name="host_stopped_title">Enginehost stopped</string>
     <string name="launch_retry">Try again</string>

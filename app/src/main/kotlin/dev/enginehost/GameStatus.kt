@@ -17,6 +17,12 @@ enum class GamePrimary(@StringRes val label: Int, val enabled: Boolean = true) {
     /** The engine's core is not installed; the launch plan sends the person to install it. */
     GET_CORE(R.string.action_get_core),
 
+    /**
+     * A matching core is installed but too old to start (legacy signature); the launch plan
+     * sends the person to the catalog for a newer build. Never runnable.
+     */
+    UPDATE_CORE(R.string.launch_update_engine),
+
     /** The core is installed but not approved yet; the launch plan sends the person to approve it. */
     APPROVE_CORE(R.string.action_approve_core),
 
@@ -31,9 +37,13 @@ enum class GamePrimary(@StringRes val label: Int, val enabled: Boolean = true) {
     ;
 
     companion object {
-        /** The button for a game whose config resolved: [resolved] is whether a core fits, [approved] whether it may run. */
-        fun forResolved(resolved: Boolean, approved: Boolean): GamePrimary = when {
-            !resolved -> GET_CORE
+        /**
+         * The button for a game whose config resolved: [resolved] is whether a runnable core fits,
+         * [approved] whether it may run, [stale] whether (with none runnable) a matching core is
+         * installed but too old to start. A runnable core always takes precedence over [stale].
+         */
+        fun forResolved(resolved: Boolean, approved: Boolean, stale: Boolean = false): GamePrimary = when {
+            !resolved -> if (stale) UPDATE_CORE else GET_CORE
             !approved -> APPROVE_CORE
             else -> PLAY
         }
@@ -81,11 +91,20 @@ class GameStatus(
                 )
             }.getOrNull()
             val approved = resolved != null && PluginTrustStore(context).isApproved(resolved.plugin)
-            val primary = GamePrimary.forResolved(resolved != null, approved)
+            // Only asked when nothing runnable fits, with the same constraints the launch plan uses.
+            // The stale core is never kept as [core] or counted as approved: it cannot start.
+            val stale = resolved == null && runCatching {
+                PluginRegistry.resolveStale(
+                    context, config.engine, config.engineContext, config.engineVersion,
+                    config.runtimeRequirements, config.pluginVersionConstraint,
+                )
+            }.getOrNull() != null
+            val primary = GamePrimary.forResolved(resolved != null, approved, stale)
             val chip = "${EngineNames.line(config.engine, config.engineContext)} ${config.engineVersion}"
             val text = context.getString(
                 when (primary) {
                     GamePrimary.GET_CORE -> R.string.status_no_plugin_short
+                    GamePrimary.UPDATE_CORE -> R.string.launch_engine_stale
                     GamePrimary.APPROVE_CORE -> R.string.status_needs_approval
                     else -> R.string.status_ready_short
                 },
