@@ -19,7 +19,7 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
  * The four [Destination]s of a destination screen, drawn for the window it is in ([ShellPolicy.navPlacement]).
  *
  * [NavPlacement.TOP] is the handheld's bar along the top: the four tabs in a row, icon beside
- * label, this one marked, between the L1 and R1 glyphs that move left and right along it. The bar
+ * or above its label, this one marked, between the L1 and R1 glyphs that move left and right along it. The bar
  * runs the way the shoulder buttons move (owner, mytop-project/tracker#644: "move the enginehost
  * tab bar to the top or bottom, so it's more consistent with how it actually moves, mapped to l1
  * and r1"). [NavPlacement.BOTTOM] is the navigation bar of a tall window: four equal items, icon
@@ -52,14 +52,30 @@ object DestinationBar {
             val vertical = res.getDimensionPixelSize(R.dimen.eh_chrome_padding_v)
             setPadding(h, vertical, h, vertical)
         }
-        bar.addView(shoulder(context, "L1") { onPick(Destinations.neighbour(current, -1)) })
-        Destination.entries.forEach { destination ->
-            bar.addView(
-                tab(context, destination, selected = destination == current, onPick),
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(gap, 0, gap, 0) },
-            )
+        val previous = shoulder(context, "L1") { onPick(Destinations.neighbour(current, -1)) }
+        val next = shoulder(context, "R1") { onPick(Destinations.neighbour(current, 1)) }
+        val tabs = Destination.entries.map { tab(context, it, selected = it == current, onPick) }
+        // Measure the actual translated, scaled labels before equal weights constrain them.
+        // Keep all four icons aligned even when only the longest label needs extra room.
+        val free = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        fun naturalWidth(view: View): Int {
+            view.measure(free, free)
+            return view.measuredWidth
         }
-        bar.addView(shoulder(context, "R1") { onPick(Destinations.neighbour(current, 1)) })
+        val window = (res.configuration.screenWidthDp * res.displayMetrics.density).toInt()
+        val fixed = bar.paddingLeft + bar.paddingRight + naturalWidth(previous) + naturalWidth(next)
+        val stack = ShellPolicy.stackTopTabs(window, fixed, tabs.size, gap, tabs.maxOf { naturalWidth(it) })
+        bar.addView(previous)
+        tabs.forEach { item ->
+            if (stack) {
+                item.orientation = LinearLayout.VERTICAL
+                item.getChildAt(1).setPadding(0, 0, 0, 0)
+            }
+            bar.addView(item, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(gap, 0, gap, 0)
+            })
+        }
+        bar.addView(next)
         describeAsTabs(bar)
         return bar
     }
@@ -132,7 +148,7 @@ object DestinationBar {
         AccentViewInflater.colour(context, if (selected) R.color.eh_on_accent_container else R.color.eh_text_secondary)
 
     /** The top bar's tab: icon beside label. */
-    private fun tab(context: Context, destination: Destination, selected: Boolean, onPick: (Destination) -> Unit): View {
+    private fun tab(context: Context, destination: Destination, selected: Boolean, onPick: (Destination) -> Unit): LinearLayout {
         val res = context.resources
         val ink = inkFor(context, selected)
         val space = res.getDimensionPixelSize(R.dimen.eh_space_xs)

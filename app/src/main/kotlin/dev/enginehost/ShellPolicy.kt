@@ -17,6 +17,11 @@ enum class InputModality { TOUCH, KEYBOARD, CONTROLLER }
  * height in dp (see [SizeClass]), never the device, its brand or its orientation setting.
  */
 object ShellPolicy {
+    /** All dimensions in pixels. Each equal-width tab has a margin on both sides. */
+    fun stackTopTabs(window: Int, fixed: Int, count: Int, gap: Int, widest: Int): Boolean =
+        window > 0 && window - fixed < count * (widest + 2 * gap)
+
+
     /**
      * The narrowest window the compact top bar (L1, four icon-and-label tabs, R1) is laid out in
      * without clipping its labels. Narrower windows use bottom navigation whatever their height.

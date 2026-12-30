@@ -144,13 +144,12 @@ place of its own since mytop-project/tracker#644 (owner, 2026-10-24: "Four place
 Library, Cores, Controls, Settings"). Opened for one game or one engine (its
 page, the in-game menu) the Controls screen is inside that flow and draws no
 bar. Adding games is the Library's one primary action, in its header, not a
-place. The destination screens draw a `DestinationBar` along the top of their
-content, on every window size: the four tabs in a row between an L1 glyph at the
-left end and an R1 glyph at the right, so the bar runs the way the shoulder
-buttons move (owner, mytop-project/tracker#644, 2026-10-30: "move the enginehost tab
-bar to the top or bottom, so it's more consistent with how it actually moves,
-mapped to l1 and r1"; top was the preferred place). It replaced a bar along the
-bottom of narrow windows and a rail down the left of wide or short ones. Home has
+place. Destination screens use a top bar in landscape or square windows
+at least 560dp wide. The four equal tabs sit between L1 and R1. When the widest
+scaled label and its icon cannot fit side by side, all four icons sit above
+their labels. The shoulder controls stay in place (mytop-project/tracker#644).
+Tall or narrower windows use bottom navigation with icons above the labels.
+Home has
 one layout for every window; the old landscape fork with its button sidebar is gone.
 
 The pad changes destination with L1 and R1 (previous and next, wrapping); no

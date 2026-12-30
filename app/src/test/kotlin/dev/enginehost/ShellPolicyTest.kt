@@ -8,6 +8,17 @@ import org.junit.Test
 import java.io.File
 
 class ShellPolicyTest {
+    @Test
+    fun landscapeKeepsShouldersAndFitsTheWidestScaledLabel() {
+        // 560dp at 320dpi, 16dp edges, two 48dp shoulders, four tabs with 4dp margins.
+        assertFalse(ShellPolicy.stackTopTabs(1120, 256, 4, 8, 200))
+        assertTrue(ShellPolicy.stackTopTabs(1120, 256, 4, 8, 201))
+        assertTrue(ShellPolicy.stackTopTabs(1120, 256, 4, 8, 220))
+        assertFalse(ShellPolicy.stackTopTabs(1706, 256, 4, 8, 220))
+        assertTrue(ShellPolicy.stackTopTabs(560, 128, 4, 4, 110))
+        assertFalse(ShellPolicy.stackTopTabs(0, 256, 4, 8, 220))
+    }
+
     // --- Where the destinations go, from the window's own size ---------------------------------
 
     @Test
