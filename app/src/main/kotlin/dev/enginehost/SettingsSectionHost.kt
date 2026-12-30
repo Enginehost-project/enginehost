@@ -127,9 +127,9 @@ internal class SettingsSectionHost(
         }
         nav.addView(TextView(context).apply {
             setText(R.string.settings_title)
-            setTextAppearance(R.style.TextAppearance_Enginehost_ScreenTitle)
+            applySettingsTitle()
             ViewCompat.setAccessibilityHeading(this, true)
-        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dim(R.dimen.eh_space_m) })
+        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dim(R.dimen.eh_settings_category_heading_gap) })
         val categoryList = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             if (!navigation.wide) {
@@ -159,7 +159,7 @@ internal class SettingsSectionHost(
                 applyDetailFocus(member)
                 if (id == section.members.first()) {
                     val heading = if (member is TextView) member else (member as ViewGroup).getChildAt(0) as TextView
-                    heading.setTextAppearance(R.style.TextAppearance_Enginehost_ScreenTitle)
+                    heading.applySettingsTitle()
                     heading.setAllCaps(false)
                     ViewCompat.setAccessibilityHeading(heading, true)
                     (heading.layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
@@ -192,7 +192,7 @@ internal class SettingsSectionHost(
                 setOnClickListener { if (navigation.select(section.id)) showSelected() }
             }
             categoryList.addView(button, LinearLayout.LayoutParams(-1, -2).apply {
-                if (navigation.wide) topMargin = dim(R.dimen.eh_space_xs)
+                if (navigation.wide) topMargin = dim(R.dimen.eh_settings_category_gap)
             })
             buttons[section.id] = button
         }
@@ -265,6 +265,11 @@ internal class SettingsSectionHost(
         if (!navigation.enterFocused(id)) return false
         showSelected()
         return true
+    }
+
+    private fun TextView.applySettingsTitle() {
+        setTextAppearance(R.style.TextAppearance_Enginehost_ScreenTitle)
+        setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.eh_settings_title_text))
     }
 
     private fun render() {

@@ -15,4 +15,7 @@
     <dimen name="eh_chrome_padding_v">0dp</dimen>
     <dimen name="eh_settings_section_gap">12dp</dimen>
     <dimen name="eh_settings_heading_gap">6dp</dimen>
+    <dimen name="eh_settings_title_text">22sp</dimen>
+    <dimen name="eh_settings_category_heading_gap">4dp</dimen>
+    <dimen name="eh_settings_category_gap">0dp</dimen>
 </resources>

@@ -85,6 +85,24 @@ class SettingsPresentationTest {
     }
 
     @Test
+    fun shortSettingsRailBudgetsSixFullTouchTargetsBelowTheTitle() {
+        val compact = "values-land/dimens.xml"
+        val standard = "values/dimens.xml"
+        val tall = "values-h600dp-land/dimens.xml"
+        fun dp(file: String, key: String) = dim(file, key).removeSuffix("dp").toInt()
+
+        // 450dp less status, navigation and controller hints. Allow 30dp for
+        // the default-scale heading. Larger fonts can still scroll the rail.
+        val row = dp(standard, "eh_touch_target") + dp(compact, "eh_settings_category_gap")
+        val header = dp(compact, "eh_screen_padding_v") + 30 + dp(compact, "eh_settings_category_heading_gap")
+        assertEquals("22sp", dim(compact, "eh_settings_title_text"))
+        assertTrue(header + 6 * row <= 450 - 24 - 48 - 48)
+        for (role in listOf("eh_settings_category_gap", "eh_settings_category_heading_gap", "eh_settings_title_text")) {
+            assertEquals(dim(standard, role), dim(tall, role))
+        }
+    }
+
+    @Test
     fun compactLandscapeRetainsTouchAndAccessibleSpRolesAndTallLandscapeRestoresDefaults() {
         val standard = "values/dimens.xml"
         val compact = "values-land/dimens.xml"
