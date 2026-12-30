@@ -42,6 +42,21 @@ object SaveBackups {
     class BackupUnavailable : IOException()
     class SafetyBackupFailed(cause: IOException) : IOException(cause)
 
+    /** The backup cannot say which current save folder each of its folders came from; nothing was changed. */
+    class BackupSourcesUnverifiable : IOException()
+
+    /**
+     * Hidden file in a backup whose names alone cannot identify their original folders: for
+     * each folder it keeps, the SHA-256 of the normalized absolute path it came from.
+     * Read only to find a folder's own copy; never a place to copy to. Absent from older
+     * backups and from backups with unambiguous folder names.
+     */
+    internal const val SOURCES_FILE = ".save-sources"
+    private const val SOURCES_HEADER = "enginehost-save-backup-sources 1"
+    private const val SOURCES_MAX_BYTES = 64 * 1024L
+    private val sourceHash = Regex("[0-9a-f]{64}")
+    private val numberedFolder = Regex("""(.+)-(\d+)""")
+
     private const val BACKUPS = "save-backups"
     private const val STAMP = "yyyy-MM-dd'T'HH-mm-ss"
     private const val STAGING_PREFIX = ".save-backup-"
@@ -80,7 +95,8 @@ object SaveBackups {
         try {
             var files = 0
             var skipped = 0
-            for ((source, name) in named(sources)) {
+            val destinations = named(sources, reserved = setOf(SOURCES_FILE))
+            for ((source, name) in destinations) {
                 val copied = copyTree(source, File(staging, name)) { onFile(files + it) }
                 files += copied.files
                 skipped += copied.skipped
@@ -91,6 +107,11 @@ object SaveBackups {
             if (files == 0) {
                 if (requireComplete) return null
                 throw NoSavesCopied(skipped)
+            }
+            // Folders that share a name are told apart by where they came from, not by their order.
+            if (destinations.any { (source, name) -> name != baseName(source) } ||
+                hasNumberedPair(destinations.map { it.second })) {
+                writeSources(staging, destinations)
             }
             val target = synchronized(this) {
                 val marker = if (skipped > 0) PARTIAL_SUFFIX else ""
@@ -147,7 +168,10 @@ object SaveBackups {
      */
     fun restore(backup: File, sources: List<File>, backups: File, now: Long, onFile: (Int) -> Unit = {}): Restored {
         if (!backupAvailable(backup, backups)) throw BackupUnavailable()
-        val entries = backup.list()?.takeIf { it.isNotEmpty() } ?: throw BackupUnavailable()
+        val entries = backup.list()?.filter { it != SOURCES_FILE }?.takeIf { it.isNotEmpty() }
+            ?: throw BackupUnavailable()
+        // Settle which folder goes where before anything is backed up or changed.
+        val destinations = resolveDestinations(backup, entries, sources)
         // Keep the same source names in the safety copy even if a folder is currently absent.
         val safety = try {
             backUp(sources, backups, now, requireComplete = true, onFile = onFile)
@@ -155,7 +179,6 @@ object SaveBackups {
             throw SafetyBackupFailed(error)
         }
         if (!backupAvailable(backup, backups)) throw BackupUnavailable()
-        val destinations = named(sources)
         val destinationNames = destinations.map { (_, name) -> name }.toSet()
         var files = 0
         val safetyFiles = safety?.second?.files ?: 0
@@ -168,6 +191,109 @@ object SaveBackups {
             skipped += copied.skipped
         }
         return Restored(Copied(files, skipped), safety?.first)
+    }
+
+    /**
+     * Each of [sources] with the folder of [backup] that holds its saves. A backup that records
+     * where its folders came from is matched by that record; an older one by folder name, and
+     * only when the names alone leave no doubt. Otherwise this throws [BackupSourcesUnverifiable].
+     */
+    private fun resolveDestinations(backup: File, entries: List<String>, sources: List<File>): List<Pair<File, String>> {
+        val destinations = named(sources, reserved = setOf(SOURCES_FILE))
+        if (destinations.any { (_, name) -> !validChildName(name) }) throw BackupSourcesUnverifiable()
+        val recorded = readSources(backup)
+        if (recorded == null) {
+            if (destinations.any { (source, name) -> name != baseName(source) }) throw BackupSourcesUnverifiable()
+            if (hasNumberedPair(entries)) throw BackupSourcesUnverifiable()
+            return destinations
+        }
+        if (entries.any { it !in recorded.values }) throw BackupSourcesUnverifiable()
+        val seen = mutableSetOf<String>()
+        return sources.map { source ->
+            val identity = identityOf(source)
+            if (!seen.add(identity)) throw BackupSourcesUnverifiable()
+            source to (recorded[identity] ?: throw BackupSourcesUnverifiable())
+        }
+    }
+
+    private fun hasNumberedPair(names: Collection<String>): Boolean {
+        val folders = names.toSet()
+        return folders.any { folder ->
+            val match = numberedFolder.matchEntire(folder)
+            match != null && (match.groupValues[2].toIntOrNull() ?: 0) >= 2 && match.groupValues[1] in folders
+        }
+    }
+
+    private fun baseName(source: File) = source.name.ifBlank { "saves" }
+
+    private fun identityOf(source: File): String {
+        val path = source.toPath().toAbsolutePath().normalize().toString()
+        return java.security.MessageDigest.getInstance("SHA-256").digest(path.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+    }
+
+    private fun validChildName(name: String) =
+        name.isNotBlank() && name != "." && name != ".." && name != SOURCES_FILE &&
+            name.none { it == '/' || it == '\\' || it == '\u0000' || it == '\n' || it == '\r' }
+
+    /** Written inside the unpublished [staging] folder and moved into place whole. */
+    private fun writeSources(staging: File, destinations: List<Pair<File, String>>) {
+        val seen = mutableSetOf<String>()
+        val text = buildString {
+            append(SOURCES_HEADER).append('\n')
+            for ((source, name) in destinations) {
+                if (!validChildName(name)) throw IOException("Cannot record a save folder with this name")
+                val identity = identityOf(source)
+                if (!seen.add(identity)) throw IOException("A save folder was listed twice")
+                append(identity).append('\t').append(name).append('\n')
+            }
+        }
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        if (bytes.size > SOURCES_MAX_BYTES) throw IOException("Too many save folders to record")
+        val temp = Files.createTempFile(staging.toPath(), ".save-sources-", ".tmp")
+        try {
+            Files.write(temp, bytes)
+            Files.move(temp, File(staging, SOURCES_FILE).toPath(), StandardCopyOption.ATOMIC_MOVE)
+        } finally {
+            runCatching { Files.deleteIfExists(temp) }
+        }
+    }
+
+    /**
+     * The folder each source identity was kept under, or null when [backup] has no record.
+     * A record that is not a plain file, or is not exactly well formed, throws rather than
+     * guessing; it is never read through a link.
+     */
+    private fun readSources(backup: File): Map<String, String>? {
+        val path = File(backup, SOURCES_FILE).toPath()
+        if (Files.notExists(path, LinkOption.NOFOLLOW_LINKS)) return null
+        try {
+            val attrs = Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+            if (!attrs.isRegularFile || attrs.size() > SOURCES_MAX_BYTES) throw BackupSourcesUnverifiable()
+            val text = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS).use { it.readBytes() }
+                .toString(Charsets.UTF_8)
+            val lines = text.split('\n')
+            if (lines.size < 3 || lines.first() != SOURCES_HEADER || lines.last().isNotEmpty()) {
+                throw BackupSourcesUnverifiable()
+            }
+            val recorded = mutableMapOf<String, String>()
+            val folders = mutableSetOf<String>()
+            for (line in lines.subList(1, lines.size - 1)) {
+                val tab = line.indexOf('\t')
+                if (tab < 0) throw BackupSourcesUnverifiable()
+                val identity = line.substring(0, tab)
+                val folder = line.substring(tab + 1)
+                if (!sourceHash.matches(identity) || !validChildName(folder)) throw BackupSourcesUnverifiable()
+                if (!folders.add(folder) || recorded.put(identity, folder) != null) {
+                    throw BackupSourcesUnverifiable()
+                }
+            }
+            return recorded
+        } catch (error: BackupSourcesUnverifiable) {
+            throw error
+        } catch (_: IOException) {
+            throw BackupSourcesUnverifiable()
+        }
     }
 
     private fun backupAvailable(backup: File, backups: File): Boolean {
@@ -221,10 +347,14 @@ object SaveBackups {
     }
 
     /** Each source with the subfolder name it is kept under: its own name, made unique. */
-    private fun named(sources: List<File>, ignoreCase: Boolean = false): List<Pair<File, String>> {
-        val used = mutableSetOf<String>()
+    private fun named(
+        sources: List<File>,
+        ignoreCase: Boolean = false,
+        reserved: Set<String> = emptySet(),
+    ): List<Pair<File, String>> {
+        val used = reserved.toMutableSet()
         return sources.map { source ->
-            val base = source.name.ifBlank { "saves" }
+            val base = baseName(source)
             var name = base
             var n = 2
             while (!used.add(if (ignoreCase) name.lowercase(Locale.ROOT) else name)) {
@@ -313,7 +443,8 @@ object SaveBackups {
         var hasFiles = false
         Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
             override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
-                if (attrs.isRegularFile) {
+                // The hidden record of where folders came from is not a save.
+                if (attrs.isRegularFile && !(file.parent == root && file.fileName.toString() == SOURCES_FILE)) {
                     hasFiles = true
                     bytes += attrs.size()
                 }

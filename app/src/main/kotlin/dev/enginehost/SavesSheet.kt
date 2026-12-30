@@ -261,6 +261,7 @@ class SavesSheet(
             val outcome = result.getOrElse { error ->
                 when (error) {
                     is SaveBackups.BackupUnavailable -> activity.getString(R.string.saves_restore_backup_unavailable)
+                    is SaveBackups.BackupSourcesUnverifiable -> activity.getString(R.string.saves_restore_backup_ambiguous)
                     is SaveBackups.SafetyBackupFailed -> ErrorText.of(activity, error, R.string.saves_restore_safety_failed)
                     is SaveBackups.NoSavesCopied -> activity.getString(R.string.saves_none_exported) + skippedNote(error.skipped)
                     else -> ErrorText.of(activity, error, failure)

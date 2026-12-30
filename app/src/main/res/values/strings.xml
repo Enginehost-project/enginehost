@@ -526,6 +526,7 @@
     <string name="saves_restore_preparing">Preparing restore and backing up current saves…</string>
     <string name="saves_restore_safety_location">Previous saves were backed up to %1$s</string>
     <string name="saves_restore_backup_unavailable">This backup is no longer available. Check the storage or choose another backup.</string>
+    <string name="saves_restore_backup_ambiguous">Enginehost can\'t tell which files in this backup belong to the current save folders. Your saves haven\'t changed. Choose another backup.</string>
     <string name="saves_restore_incomplete">Restore incomplete.</string>
     <string name="saves_none_restored">No save files were restored. Check this backup or choose another.</string>
     <string name="saves_restore_failed">Couldn\'t finish restoring saves. Check that the backup and save folders are available.</string>

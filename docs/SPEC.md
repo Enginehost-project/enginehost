@@ -634,7 +634,14 @@ off the main thread after the page itself (`GameSectionsLoader`, drawn by
     puts the old timestamp in a daylight-saving gap.
   - **Restore a backup** lists them newest first with their sizes. It asks first, backs
     the current saves up, then copies the backup's files over them. Saves the backup
-    doesn't have are kept, and nothing is deleted.
+    doesn't have are kept, and nothing is deleted. When different save folders have
+    the same name (or names that could be mistaken for numbered copies), new backups
+    keep their existing visible folders and include a hidden record of which original
+    folder each belongs to. The record uses the hash of the normalized absolute source
+    path, never the order of the folders. Restore checks this record before making the
+    safety copy; a moved or unknown folder, malformed record, or an older backup whose
+    numbered folders cannot be told apart is refused without changing the current saves.
+    Older backups with unambiguous folder names restore as before (tracker #238).
   - **Copy to a folder** puts a copy in a new "<game> saves" folder inside a folder the
     person picks.
   - Symbolic links are neither followed nor copied, and every copy runs off the main
