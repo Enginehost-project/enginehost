@@ -9,14 +9,22 @@ import java.io.File
 
 class ShellPolicyTest {
     @Test
+    fun portraitReclaimsGuttersOnlyWhenTheScaledTabNeedsThem() {
+        // 360dp phone at 320dpi. The widest tab includes its own internal padding.
+        assertFalse(ShellPolicy.tabsNeedRoom(720, 16, 4, 8, 160))
+        assertTrue(ShellPolicy.tabsNeedRoom(720, 16, 4, 8, 161))
+        assertFalse(ShellPolicy.tabsNeedRoom(800, 16, 4, 8, 161))
+    }
+
+    @Test
     fun landscapeKeepsShouldersAndFitsTheWidestScaledLabel() {
         // 560dp at 320dpi, 16dp edges, two 48dp shoulders, four tabs with 4dp margins.
-        assertFalse(ShellPolicy.stackTopTabs(1120, 256, 4, 8, 200))
-        assertTrue(ShellPolicy.stackTopTabs(1120, 256, 4, 8, 201))
-        assertTrue(ShellPolicy.stackTopTabs(1120, 256, 4, 8, 220))
-        assertFalse(ShellPolicy.stackTopTabs(1706, 256, 4, 8, 220))
-        assertTrue(ShellPolicy.stackTopTabs(560, 128, 4, 4, 110))
-        assertFalse(ShellPolicy.stackTopTabs(0, 256, 4, 8, 220))
+        assertFalse(ShellPolicy.tabsNeedRoom(1120, 256, 4, 8, 200))
+        assertTrue(ShellPolicy.tabsNeedRoom(1120, 256, 4, 8, 201))
+        assertTrue(ShellPolicy.tabsNeedRoom(1120, 256, 4, 8, 220))
+        assertFalse(ShellPolicy.tabsNeedRoom(1706, 256, 4, 8, 220))
+        assertTrue(ShellPolicy.tabsNeedRoom(560, 128, 4, 4, 110))
+        assertFalse(ShellPolicy.tabsNeedRoom(0, 256, 4, 8, 220))
     }
 
     // --- Where the destinations go, from the window's own size ---------------------------------

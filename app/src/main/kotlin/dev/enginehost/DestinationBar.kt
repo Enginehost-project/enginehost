@@ -57,14 +57,8 @@ object DestinationBar {
         val tabs = Destination.entries.map { tab(context, it, selected = it == current, onPick) }
         // Measure the actual translated, scaled labels before equal weights constrain them.
         // Keep all four icons aligned even when only the longest label needs extra room.
-        val free = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        fun naturalWidth(view: View): Int {
-            view.measure(free, free)
-            return view.measuredWidth
-        }
-        val window = (res.configuration.screenWidthDp * res.displayMetrics.density).toInt()
         val fixed = bar.paddingLeft + bar.paddingRight + naturalWidth(previous) + naturalWidth(next)
-        val stack = ShellPolicy.stackTopTabs(window, fixed, tabs.size, gap, tabs.maxOf { naturalWidth(it) })
+        val stack = needsRoom(context, tabs, fixed, gap)
         bar.addView(previous)
         tabs.forEach { item ->
             if (stack) {
@@ -80,6 +74,18 @@ object DestinationBar {
         return bar
     }
 
+    private fun naturalWidth(view: View): Int {
+        val free = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        view.measure(free, free)
+        return view.measuredWidth
+    }
+
+    private fun needsRoom(context: Context, tabs: List<View>, fixed: Int, gap: Int): Boolean {
+        val res = context.resources
+        val window = (res.configuration.screenWidthDp * res.displayMetrics.density).toInt()
+        return ShellPolicy.tabsNeedRoom(window, fixed, tabs.size, gap, tabs.maxOf { naturalWidth(it) })
+    }
+
     private fun bottom(context: Context, current: Destination, onPick: (Destination) -> Unit): LinearLayout {
         val res = context.resources
         val gap = res.getDimensionPixelSize(R.dimen.eh_space_xs)
@@ -89,11 +95,14 @@ object DestinationBar {
             setBackgroundColor(ContextCompat.getColor(context, R.color.eh_surface))
             setPadding(gap, gap, gap, gap)
         }
-        Destination.entries.forEach { destination ->
-            bar.addView(
-                stackedTab(context, destination, selected = destination == current, onPick),
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(gap, 0, gap, 0) },
-            )
+        val tabs = Destination.entries.map { stackedTab(context, it, selected = it == current, onPick) }
+        // Return horizontal gutters to the labels before wrapping. Preserve vertical padding and the icon pill.
+        val compact = needsRoom(context, tabs, bar.paddingLeft + bar.paddingRight, gap)
+        tabs.forEach { item ->
+            if (compact) item.setPadding(0, gap, 0, gap)
+            bar.addView(item, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (!compact) setMargins(gap, 0, gap, 0)
+            })
         }
         describeAsTabs(bar)
         return bar

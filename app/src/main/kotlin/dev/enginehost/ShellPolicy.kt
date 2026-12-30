@@ -18,7 +18,7 @@ enum class InputModality { TOUCH, KEYBOARD, CONTROLLER }
  */
 object ShellPolicy {
     /** All dimensions in pixels. Each equal-width tab has a margin on both sides. */
-    fun stackTopTabs(window: Int, fixed: Int, count: Int, gap: Int, widest: Int): Boolean =
+    fun tabsNeedRoom(window: Int, fixed: Int, count: Int, gap: Int, widest: Int): Boolean =
         window > 0 && window - fixed < count * (widest + 2 * gap)
 
 
