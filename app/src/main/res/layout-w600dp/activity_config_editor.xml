@@ -112,6 +112,14 @@
                 android:textAppearance="@style/TextAppearance.Enginehost.Body" />
 
             <Button
+                android:id="@+id/chooseGameButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/eh_space_s"
+                android:text="@string/choose_game_button"
+                android:visibility="gone" />
+
+            <Button
                 android:id="@+id/browseAllPluginsButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"

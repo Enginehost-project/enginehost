@@ -726,14 +726,50 @@ class ConfigEditorActivity : EnginehostActivity() {
         val request = ++detectionRequest
         detectionLabel.setText(R.string.scanning_supplied)
         findViewById<Button>(R.id.browseAllPluginsButton).visibility = View.GONE
-        Async.load(this, work = { runCatching { EngineDetector.detect(EngineRegistryStore.rows(this), folder) } }) { result ->
+        findViewById<Button>(R.id.chooseGameButton).visibility = View.GONE
+        Async.load(this, work = { runCatching { EngineDetector.analyze(EngineRegistryStore.rows(this), folder) } }) { result ->
             if (folderPath != folder || folderRequest != selection || detectionRequest != request) return@load
             result.fold(
-                onSuccess = { detection -> applyDetection(detection) },
+                onSuccess = { detected ->
+                    when (detected) {
+                        is Detected.Ambiguous -> offerCandidates(detected.candidates)
+                        else -> applyDetection(detected.single)
+                    }
+                },
                 onFailure = { detectionLabel.text = getString(R.string.detection_failed_manual, it.message) },
             )
         }
     }
+
+    /**
+     * The folder fits more than one reading ([Detected.Ambiguous]). A config that already names the
+     * engine and entry (the folder's own, a stored setup, a caller's) has chosen: its candidate is
+     * applied. Otherwise the person picks, once; Save keeps the choice, so the next Play does not ask.
+     */
+    private fun offerCandidates(candidates: List<EngineDetection>) {
+        candidates.singleOrNull { it.engine == engine && (execFile == null || it.execFile == execFile) }
+            ?.let { applyDetection(it); return }
+        detectionLabel.setText(R.string.detection_ambiguous)
+        val button = findViewById<Button>(R.id.chooseGameButton)
+        button.visibility = View.VISIBLE
+        val choose = {
+            showItems(
+                R.string.choose_game_title,
+                candidates.map { candidateLabel(it) },
+                candidates.map { candidate -> { button.visibility = View.GONE; applyDetection(candidate) } },
+            )
+        }
+        button.setOnClickListener { choose() }
+        button.requestFocus()
+        choose()
+    }
+
+    /** "Twine story · Story A.html", "Ren'Py · Game-pc": the engine and where the game starts. */
+    private fun candidateLabel(candidate: EngineDetection): String = getString(
+        R.string.choose_game_candidate,
+        EngineNames.line(candidate.engine, candidate.engineContext),
+        candidate.execFile ?: candidate.root ?: currentFolderName(),
+    )
 
     private fun applyDetection(detection: EngineDetection?) {
         if (detection == null) {

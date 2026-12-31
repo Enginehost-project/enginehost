@@ -195,6 +195,113 @@ class EngineDetectorTest {
     }
 
     @Test
+    fun `a folder holding two games offers both, each in its own folder`() {
+        val root = tempRoot()
+        File(root, "html").mkdirs()
+        File(root, "html/index.html").writeText("<html></html>")
+        File(root, "love2d").mkdirs()
+        File(root, "love2d/main.lua").writeText("function love.draw() end")
+        File(root, "love2d/conf.lua").writeText("function love.conf(t) end")
+
+        val detected = EngineDetector.analyze(rows, root) as Detected.Ambiguous
+        assertTrue(detected.spansFolders)
+        assertEquals(listOf("html", "love2d"), detected.candidates.map { it.root })
+        assertEquals(listOf("html", "love2d"), detected.candidates.map { it.engine })
+        assertEquals("html/index.html", detected.candidates[0].execFile)
+    }
+
+    private fun story(name: String) =
+        "<html><body><tw-storydata name=\"$name\" format=\"SugarCube\" format-version=\"2.36.1\"></tw-storydata></body></html>"
+
+    @Test
+    fun `two Twine stories with no index page are the person's choice, not the first by name`() {
+        val root = tempRoot()
+        File(root, "Chapter One.html").writeText(story("Chapter One"))
+        File(root, "Chapter Two.html").writeText(story("Chapter Two"))
+
+        assertNull(detect(root))
+        val detected = EngineDetector.analyze(rows, root) as Detected.Ambiguous
+        assertFalse(detected.spansFolders)
+        assertEquals(listOf("Chapter One.html", "Chapter Two.html"), detected.candidates.map { it.execFile })
+        assertEquals(listOf("twine", "twine"), detected.candidates.map { it.engine })
+        assertEquals(listOf("Chapter One", "Chapter Two"), detected.candidates.map { it.title })
+    }
+
+    @Test
+    fun `a Twine story outranks a plain page beside it, index included`() {
+        // Twine precedence: the story states what it is; the plain page is a launcher, readme or credits.
+        val root = tempRoot()
+        File(root, "index.html").writeText("<html><a href=\"Story.html\">Start</a></html>")
+        File(root, "Story.html").writeText(story("The Tale"))
+
+        val detection = detect(root)!!
+        assertEquals("twine", detection.engine)
+        assertEquals("Story.html", detection.execFile)
+        assertEquals("The Tale", detection.title)
+    }
+
+    @Test
+    fun `an index page that is a story wins over another story`() {
+        val root = tempRoot()
+        File(root, "index.html").writeText(story("Main"))
+        File(root, "Bonus.html").writeText(story("Bonus"))
+
+        val detection = detect(root)!!
+        assertEquals("index.html", detection.execFile)
+        assertEquals("Main", detection.title)
+    }
+
+    @Test
+    fun `a plain index page beside plain pages is the entry, as before`() {
+        val root = tempRoot()
+        File(root, "index.html").writeText("<html></html>")
+        File(root, "credits.html").writeText("<html></html>")
+
+        val detection = detect(root)!!
+        assertEquals("html", detection.engine)
+        assertEquals("index.html", detection.execFile)
+    }
+
+    @Test
+    fun `plain pages with no index page are a choice, and a single page is not`() {
+        val root = tempRoot()
+        File(root, "game.html").writeText("<html></html>")
+        File(root, "readme.html").writeText("<html></html>")
+        val detected = EngineDetector.analyze(rows, root) as Detected.Ambiguous
+        assertEquals(listOf("game.html", "readme.html"), detected.candidates.map { it.execFile })
+        assertEquals(setOf("html"), detected.candidates.mapTo(HashSet()) { it.engine })
+
+        val single = tempRoot()
+        File(single, "game.html").writeText("<html></html>")
+        assertEquals("game.html", detect(single)!!.execFile)
+    }
+
+    @Test
+    fun `an ambiguous game one wrapper folder down keeps its folder on every candidate`() {
+        val root = tempRoot()
+        File(root, "Story-1.0").mkdirs()
+        File(root, "Story-1.0/Part A.html").writeText(story("Part A"))
+        File(root, "Story-1.0/Part B.html").writeText(story("Part B"))
+
+        val detected = EngineDetector.analyze(rows, root) as Detected.Ambiguous
+        assertFalse(detected.spansFolders)
+        assertEquals(listOf("Story-1.0/Part A.html", "Story-1.0/Part B.html"), detected.candidates.map { it.execFile })
+        assertEquals(setOf("Story-1.0"), detected.candidates.mapTo(HashSet()) { it.root })
+    }
+
+    @Test
+    fun `registry precedence is not an ambiguity`() {
+        // An RPG Maker MZ game has index.html too; its row comes first in the registry, as in droidtop's.
+        val root = tempRoot()
+        File(root, "js").mkdirs()
+        File(root, "index.html").writeText("<html></html>")
+        File(root, "other.html").writeText("<html></html>")
+        File(root, "js/rmmz_core.js").writeText("Utils.RPGMAKER_VERSION = \"1.6.0\";\n")
+
+        assertEquals("rpgmaker", detect(root)!!.engine)
+    }
+
+    @Test
     fun `a game found in the folder itself has no root`() {
         val root = tempRoot()
         File(root, "Pictures").mkdirs()

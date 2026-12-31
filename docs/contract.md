@@ -140,13 +140,28 @@ game folder that wraps it beside other folders (MGQ Paradox's "MGQ Paradox" hold
 "MGQ Paradox 3.06" and "Pictures"; mytop-project/tracker#636). Detection looks in the
 folder itself and then one level down, and writes `root` when it found the game
 there. Only one game may be found one level down: two make the folder a collection,
-which is no game. The engine starts in that folder, for every core: the runtime's path extra
+which is no game for the library scan. Play and Game setup do not pick the first of
+them by name: Game setup opens on "Which game is this?" with each one, and Save keeps
+the person's choice. The engine starts in that folder, for every core: the runtime's path extra
 (`dev.enginehost.runtime.PATH`, which cores read) names it, and `execFile` is
 handed to the core relative to it. The game folder stays the game's identity:
 its library entry, Game setup, overrides, controller settings, crash watch and
 save folders are keyed to it, and it travels to host code as
 `dev.enginehost.runtime.GAME`. `execFile` stays relative to the game folder and
 must lie inside `root`; `root` must be a relative path with no `.` or `..` parts.
+
+**When the files fit more than one game (decided 2026-12-31).** An explicit config
+wins: a game's stored setup or its folder's own `enginehost.json` is what Play runs,
+and the library scan lists a folder by its `enginehost.json` before detection looks at
+its files. Detection then answers one game, none, or several that fit equally well,
+and only the person settles the last. The HTML game's entry page is chosen this way:
+a page carrying a Twine story outranks a plain page (Twine precedence; a plain page
+beside a story is a launcher, readme or credits), then `index.html`, then a page that
+is alone. Several pages with none of those, or games in two subfolders, are a choice:
+Play goes to Game setup, which offers each one, and a caller that names the entry file
+or an engine only one candidate has settles it without asking. Several registry rows
+matching one folder is the registry's own precedence (first row in file order, as in
+droidtop) and not a choice.
 
 `title` is optional: the name the launch screen shows, when the game's
 files state one (a Twine story's name). `saveFolder` is optional and only

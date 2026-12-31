@@ -135,6 +135,8 @@ class GameStatus(
                     GameStatus(false, UnhostedEngine.explain(context, detected.detection), primary = GamePrimary.NOT_SUPPORTED)
                 DetectedConfig.Launch.Open ->
                     GameStatus(false, context.getString(R.string.status_needs_setup), primary = GamePrimary.SET_UP)
+                is DetectedConfig.Launch.Choose ->
+                    GameStatus(false, context.getString(R.string.status_choose_game), primary = GamePrimary.SET_UP)
             }
         }
     }

@@ -54,16 +54,49 @@ data class EngineDetection(
  * number: it is what decides which plugin line runs a game, and what
  * measures whether the shipped lines cover a library.
  */
+/**
+ * What a folder's files say it is: one reading, several that fit equally well, or none.
+ *
+ * [Ambiguous] is the honest answer where the files leave a real choice: two or more pages in an HTML
+ * game with nothing to say which one starts it, or a folder whose subfolders hold more than one game.
+ * Taking the first in name order there was a silent guess (mytop-project/tracker item 14 of the
+ * 2026-12-31 list); now the launch and Game setup ask which one, and the choice is kept.
+ */
+sealed class Detected {
+    data class Found(val detection: EngineDetection) : Detected()
+
+    /** Every reading that fits, in the order Game setup offers them. */
+    data class Ambiguous(val candidates: List<EngineDetection>) : Detected() {
+        /** True when the candidates are games in different subfolders: a folder of games, not one game. */
+        val spansFolders: Boolean get() = candidates.mapTo(HashSet()) { it.root }.size > 1
+    }
+
+    object None : Detected()
+
+    /** The one reading, or null when there is none or more than one. */
+    val single: EngineDetection? get() = (this as? Found)?.detection
+}
+
 object EngineDetector {
     private const val TEXT_READ_WINDOW = 256 * 1024
 
-    /** Direct-path detection (exported CONFIGURE action, library scanner). */
-    fun detect(rows: List<EngineRow>, folder: java.io.File): EngineDetection? =
-        detect(rows, FileGameTree.scan(folder))
+    /** How many root pages an HTML game's entry is chosen among; past this the rest are not read. */
+    internal const val MAX_HTML_PAGES = 12
 
-    /** SAF-tree detection (config editor's folder picker). */
+    /** How many candidates an ambiguous folder offers. */
+    internal const val MAX_CANDIDATES = 8
+
+    /** Direct-path detection: the one reading, or null when there is none or more than one. */
+    fun detect(rows: List<EngineRow>, folder: java.io.File): EngineDetection? = analyze(rows, folder).single
+
+    /** Direct-path analysis (launch, Game setup, the library scanner). */
+    fun analyze(rows: List<EngineRow>, folder: java.io.File): Detected = analyze(rows, FileGameTree.scan(folder))
+
+    /** SAF-tree detection: the one reading, or null when there is none or more than one. */
     fun detect(rows: List<EngineRow>, resolver: ContentResolver, treeUri: Uri): EngineDetection? =
-        detect(rows, SafGameTree.scan(resolver, treeUri))
+        analyze(rows, SafGameTree.scan(resolver, treeUri)).single
+
+    internal fun detect(rows: List<EngineRow>, tree: GameTree): EngineDetection? = analyze(rows, tree).single
 
     /**
      * Root first, then one level of subdirectories in name order — the
@@ -75,24 +108,47 @@ object EngineDetector {
      * the game beside a Pictures folder, and mkxp-z started in the wrapper
      * found no Game.ini and fell back to RGSS1; mytop-project/tracker#636).
      *
-     * A wrapper holds one game. A folder in which two subfolders are games is a collection, and is
-     * no game itself: the scan then walks into it and finds each one. Taking the first match made a
-     * folder of test games (html, love2d, renpy) one HTML game, and the scan does not look inside a
-     * game, so the other two were never found (mytop-project/tracker#774).
+     * A wrapper holds one game. A folder in which two subfolders are games is no single game: it is
+     * [Detected.Ambiguous] with every subfolder's reading, and [Detected.Ambiguous.spansFolders]
+     * says so. The library scan treats it as a collection and walks into it, finding each one
+     * (a folder of test games, html, love2d and renpy, had been one HTML game; mytop-project/tracker#774).
+     * Play and Game setup offer the readings as a choice instead of a blank form.
      */
-    internal fun detect(rows: List<EngineRow>, tree: GameTree): EngineDetection? {
-        classify(rows, tree)?.let { return it }
-        val found = tree.dirPaths.filter { '/' !in it }.sorted().asSequence()
-            .mapNotNull { dir -> classify(rows, tree.subtree(dir))?.copy(root = dir) }
-            .take(2)
-            .toList()
-        return found.singleOrNull()
+    internal fun analyze(rows: List<EngineRow>, tree: GameTree): Detected {
+        val here = classify(rows, tree)
+        if (here != Detected.None) return here
+        val games = tree.dirPaths.filter { '/' !in it }.sorted()
+            .mapNotNull { dir ->
+                when (val inner = classify(rows, tree.subtree(dir))) {
+                    is Detected.Found -> listOf(inner.detection.copy(root = dir))
+                    is Detected.Ambiguous -> inner.candidates.map { it.copy(root = dir) }
+                    Detected.None -> null
+                }
+            }
+        return when {
+            games.isEmpty() -> Detected.None
+            games.size == 1 && games[0].size == 1 -> Detected.Found(games[0][0])
+            else -> Detected.Ambiguous(games.flatten().take(MAX_CANDIDATES))
+        }
     }
 
-    private fun classify(rows: List<EngineRow>, tree: GameTree): EngineDetection? {
+    /**
+     * The registry decides the engine: the first row in file order with a matching rule, as droidtop
+     * reads the same file. Several rows matching is the registry's own precedence (TyranoScript
+     * before the plain html row, Ren'Py's runtime before its fallback) and is not an ambiguity here.
+     */
+    private fun classify(rows: List<EngineRow>, tree: GameTree): Detected {
         val row = rows.firstOrNull { it.detect.isNotEmpty() && EngineRuleEvaluator.matches(it.detect, tree) }
-            ?: return null
-        return enrich(row, tree)
+            ?: return Detected.None
+        if (row.family == "html" && row.id != "tyranoscript") {
+            val pages = htmlCandidates(row, tree)
+            return when (pages.size) {
+                0 -> Detected.Found(html(row, tree, null))
+                1 -> Detected.Found(pages[0])
+                else -> Detected.Ambiguous(pages.take(MAX_CANDIDATES))
+            }
+        }
+        return Detected.Found(enrich(row, tree))
     }
 
     // ---- Enrichment ------------------------------------------------------
@@ -112,7 +168,6 @@ object EngineDetector {
             family == "renpy" -> renpy(row, tree)
             family == "godot" -> godot(row, tree)
             family == "html" && row.id == "tyranoscript" -> tyrano(row, tree)
-            family == "html" -> html(row, tree)
             family == "flash_air" && row.context == "swf" -> swf(row, tree)
             family == "flash_air" -> air(row, tree)
             // KiriKiri games state no engine version and the runtime accepts any;
@@ -379,16 +434,35 @@ object EngineDetector {
     }
 
     /**
+     * The HTML game's possible entry pages, each read as [html] reads it. Twine precedence: a page
+     * carrying a Twine story outranks a plain page (a story states what it is; a plain page beside it
+     * is a readme, credits or a launcher). Among the pages that remain, `index.html` is the entry by
+     * convention, and a single page is the entry by being alone. Several with neither are a real
+     * choice, and all of them come back. Only the first [MAX_HTML_PAGES] pages in name order, with
+     * `index.html` first, are read: a folder of hundreds of pages is not asked about each.
+     */
+    private fun htmlCandidates(row: EngineRow, tree: GameTree): List<EngineDetection> {
+        val pages = tree.filePaths.filter { '/' !in it && it.lowercase().endsWith(".html") }
+            .sortedWith(compareBy<String> { !it.equals("index.html", ignoreCase = true) }.thenBy { it })
+            .take(MAX_HTML_PAGES)
+        if (pages.isEmpty()) return emptyList()
+        val read = pages.map { html(row, tree, it) }
+        val stories = read.filter { it.engine == "twine" }
+        val pool = stories.ifEmpty { read }
+        pool.firstOrNull { it.execFile?.substringAfterLast('/').equals("index.html", ignoreCase = true) }?.let { return listOf(it) }
+        return pool
+    }
+
+    /**
      * An HTML game: a page at the folder's root, played in a browser. Most
      * are Twine stories, which carry their metadata in a tw-storydata
      * element: the story's name (the title, and what SugarCube keys its
      * saves by), the story format and its version, and the Twine or
      * Tweego build that compiled it. A page without that element is still
-     * an HTML game; it just says less about itself.
+     * an HTML game; it just says less about itself. [page] is the page read
+     * ([htmlCandidates] chooses it); null for a tree with no root page.
      */
-    private fun html(row: EngineRow, tree: GameTree): EngineDetection {
-        val pages = tree.filePaths.filter { '/' !in it && it.lowercase().endsWith(".html") }.sorted()
-        val page = pages.firstOrNull { it.equals("index.html", ignoreCase = true) } ?: pages.firstOrNull()
+    private fun html(row: EngineRow, tree: GameTree, page: String?): EngineDetection {
         val head = page?.let { String(tree.readHead(it, 512 * 1024), Charsets.UTF_8) } ?: ""
         val story = Regex("<tw-storydata\\s([^>]*)>", RegexOption.IGNORE_CASE).find(head)?.groupValues?.get(1)
         fun attribute(name: String): String? = story?.let {

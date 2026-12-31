@@ -69,6 +69,14 @@ learn=()
 [ "${LEARN:-}" = 1 ] && learn=(--learn)
 python3 "$here/core_harness.py" --games "$here/conformance-games.json" --out "$out" --first-frame-seconds 120 --play-seconds 15 --run-unsandboxed "${learn[@]}" || status=$?
 
+# Detection through the real launch entry (docs/conformance-test-games.md, "Detection"): a folder
+# that fits more than one game must open Game setup's choice, not start the first by name.
+adb push "$repo/test-games/detection" "$games_root/" >/dev/null
+adb push "$repo/test-games/love2d" "$games_root/detection/two-games/" >/dev/null
+python3 "$here/detection_check.py" --out "$out/detection" \
+    "$games_root/detection/ambiguous-pages=Which game is this?" \
+    "$games_root/detection/two-games=Which game is this?" || status=1
+
 # The report and each game's evidence, in the job's log: some readers get the log but not the artifact.
 cat "$out/report.md" || true
 # A learning run's proposed policy: what each core would have been refused.

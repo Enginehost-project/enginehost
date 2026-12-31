@@ -32,6 +32,12 @@ object DetectedConfig {
 
         /** Detection left a required field open; the launch goes to Game setup. */
         object Open : Launch()
+
+        /**
+         * The folder's files fit more than one reading ([Detected.Ambiguous]) and the caller did not
+         * say which: the launch goes to Game setup, which offers [candidates] and keeps the choice.
+         */
+        class Choose(val candidates: List<EngineDetection>) : Launch()
     }
 
     /**
@@ -42,10 +48,32 @@ object DetectedConfig {
      * is believed over an unhosted detection, as it is over any other.
      */
     fun forLaunch(context: Context, gameFolder: File, inlineJson: String?): Launch {
-        val detection = runCatching { EngineDetector.detect(EngineRegistryStore.rows(context), gameFolder) }
+        val detected = runCatching { EngineDetector.analyze(EngineRegistryStore.rows(context), gameFolder) }
             .onFailure { Log.w(TAG, "Detection failed for ${gameFolder.name}", it) }
             .getOrNull() ?: return Launch.Open
-        return launchFor(detection, gameFolder.name, inlineJson)
+        return launchFor(detected, gameFolder.name, inlineJson)
+    }
+
+    /**
+     * [forLaunch] after analysis. An ambiguous folder is settled only by what the caller states: the
+     * one candidate on the engine it names, or the one whose entry file it names. Anything less is
+     * the person's choice ([Launch.Choose]), never the first candidate in name order.
+     */
+    internal fun launchFor(detected: Detected, folderName: String, inlineJson: String?): Launch = when (detected) {
+        Detected.None -> Launch.Open
+        is Detected.Found -> launchFor(detected.detection, folderName, inlineJson)
+        is Detected.Ambiguous -> chosenBy(detected.candidates, inlineJson)
+            ?.let { launchFor(it, folderName, inlineJson) }
+            ?: Launch.Choose(detected.candidates)
+    }
+
+    /** The one candidate a caller's inline config picks out, or null. */
+    internal fun chosenBy(candidates: List<EngineDetection>, inlineJson: String?): EngineDetection? {
+        val inline = inlineJson?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
+        val execFile = inline.optString("execFile").takeIf { it.isNotBlank() }
+        execFile?.let { file -> candidates.singleOrNull { it.execFile == file }?.let { return it } }
+        val engine = inline.optString("engine").takeIf { it.isNotBlank() } ?: return null
+        return candidates.singleOrNull { it.engine == engine }
     }
 
     /** [forLaunch] after detection; split out so it is testable without a Context. */

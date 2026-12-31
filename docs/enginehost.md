@@ -76,8 +76,11 @@ through rather than counted. When the registry sees a game one folder down from 
 files of its own, that folder is the game and its launch file is found in the subfolder. A folder in which two
 subfolders are games is a collection, not a wrapper: it is no game itself, and the walk goes into it
 and finds each (mytop-project/tracker#774; first-match made a folder of the test games one HTML game). A
-folder whose own `enginehost.json` names an engine is that game, as Play would run it, even when the
-registry can tell nothing from its files (a game from sources, as the conformance Ren'Py game is). An archive
+folder whose own `enginehost.json` names an engine is that game, as Play would run it, whatever the registry
+reads from its files: the manifest is looked at first (the Twine-shaped HTML conformance game says `html`), and
+it is also how a game from sources, as the conformance Ren'Py game is, is found at all. One game whose entry is
+a choice (several HTML pages, none `index.html` or a Twine story among plain pages) is listed with no launch
+file, and Play asks which (docs/contract.md, "When the files fit more than one game"). An archive
 beside a folder that unpacks from it (same release name, platform tags ignored) is dropped. Results
 are also deduplicated in the database: saving a game root deletes any only-found rows inside it.
 

@@ -74,4 +74,39 @@ class DetectedConfigTest {
         val inline = JSONObject().put("engine", "rpgmaker").put("engineContext", "vxace").put("engineVersion", "1.0")
         assertFalse(DetectedConfig.launchFor(unity, "Folder", inline.toString()) is DetectedConfig.Launch.Unhosted)
     }
+
+    private val storyA = EngineDetection("twine", "compiled-html", "2.36.1", "A.html", "test", title = "A", saveFolder = "A")
+    private val storyB = EngineDetection("twine", "compiled-html", "2.36.1", "B.html", "test", title = "B", saveFolder = "B")
+    private val renpy = EngineDetection("renpy", "standard", "8.1.0", null, "test", root = "pc")
+
+    @Test
+    fun `an ambiguous folder asks which game rather than launching the first`() {
+        val launch = DetectedConfig.launchFor(Detected.Ambiguous(listOf(storyA, storyB)), "Folder", null)
+        assertTrue(launch is DetectedConfig.Launch.Choose)
+        assertEquals(listOf("A.html", "B.html"), (launch as DetectedConfig.Launch.Choose).candidates.map { it.execFile })
+    }
+
+    @Test
+    fun `a caller that names the entry file or a distinct engine settles an ambiguous folder`() {
+        val byFile = DetectedConfig.launchFor(
+            Detected.Ambiguous(listOf(storyA, storyB)), "Folder", JSONObject().put("execFile", "B.html").toString(),
+        ) as DetectedConfig.Launch.Document
+        assertEquals("B.html", JSONObject(byFile.json).getString("execFile"))
+
+        val byEngine = DetectedConfig.launchFor(
+            Detected.Ambiguous(listOf(storyA, renpy)), "Folder", JSONObject().put("engine", "renpy").toString(),
+        ) as DetectedConfig.Launch.Document
+        assertEquals("pc", JSONObject(byEngine.json).getString("root"))
+
+        // An engine both candidates share settles nothing.
+        val shared = DetectedConfig.launchFor(
+            Detected.Ambiguous(listOf(storyA, storyB)), "Folder", JSONObject().put("engine", "twine").toString(),
+        )
+        assertTrue(shared is DetectedConfig.Launch.Choose)
+    }
+
+    @Test
+    fun `no reading at all still opens Game setup unasked`() {
+        assertTrue(DetectedConfig.launchFor(Detected.None, "Folder", null) === DetectedConfig.Launch.Open)
+    }
 }

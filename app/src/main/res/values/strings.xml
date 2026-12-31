@@ -103,6 +103,7 @@
     <string name="picture_unusable">Couldn\'t use that picture. Pick another one.</string>
     <string name="picture_remove_failed">Couldn\'t remove the custom picture. Try again.</string>
     <string name="launch_needs_config">Couldn\'t read a few details from the game. Check them, then save or test.</string>
+    <string name="launch_needs_choice">This folder could be more than one game. Choose which one to play.</string>
     <string name="unhosted_engine">This is a %1$s game. No Enginehost core runs %1$s games, so it can\'t start here.</string>
     <string name="unhosted_unity">This is a Unity game%1$s. Enginehost has no compatible core for it.</string>
     <string name="unhosted_unity_il2cpp">This is a Unity game%1$s, built with IL2CPP for %2$s. Its game code needs a compatible Unity player, and Enginehost has no core for this build.</string>
@@ -490,6 +491,7 @@
     <string name="status_no_plugin_short">Needs a core that is not installed yet.</string>
     <string name="status_needs_approval">The core for this game is installed and waiting for your approval.</string>
     <string name="status_needs_setup">Needs a few answers before it can start.</string>
+    <string name="status_choose_game">Choose which game in this folder to play.</string>
     <string name="action_get_core">Get the core</string>
     <string name="action_approve_core">Approve the core</string>
     <string name="action_set_up">Set up</string>
@@ -790,6 +792,10 @@
     <string name="scanning_selected">Reading the folder…</string>
     <string name="scanning_supplied">Reading the folder…</string>
     <string name="engine_not_identified">Engine not recognised. Choose it from the core list or enter it.</string>
+    <string name="detection_ambiguous">This folder could be more than one game. Choose the one to play, then save.</string>
+    <string name="choose_game_title">Which game is this?</string>
+    <string name="choose_game_button">Choose the game</string>
+    <string name="choose_game_candidate">%1$s · %2$s</string>
     <string name="detection_failed_choose">Could not read the folder: %1$s. Choose the engine from the core list.</string>
     <string name="detection_failed_manual">Could not read the folder: %1$s. Enter the engine.</string>
     <string name="detected_engine">%1$s · %2$s</string>

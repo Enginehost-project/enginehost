@@ -427,3 +427,20 @@ authoring path exists for a free one:
   it is for its owner. The html fixture's Twine-shaped content is detected
   as `twine` by design, so the fixture selects engine `html` explicitly in
   its `enginehost.json` instead of changing detection.
+
+## Detection
+
+`test-games/detection/` holds folders that fit more than one game, launched by
+`tools/core-harness/detection_check.py` through `dev.enginehost.LAUNCH` in the
+same emulator run (`conformance-emulator.sh`). No core runs: each must stop at
+Game setup showing "Which game is this?", the choice docs/contract.md ("When the
+files fit more than one game") describes, never a game started on the first
+candidate by name and never a blank form.
+
+- **ambiguous-pages** — two Twine-shaped pages and no `index.html`.
+- **two-games** — a plain page in `page/` beside a copy of the LÖVE test game,
+  which the script pushes into it.
+
+The HTML game above is the explicit-config case: Twine-shaped, with an
+`enginehost.json` that says `html`, which Play and the library scan both follow.
+

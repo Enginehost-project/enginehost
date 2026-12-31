@@ -109,17 +109,47 @@ class FolderAnalyzer(private val rows: List<EngineRow>) {
      * (MGQ Paradox, "Not recognised", although Play resolved it; mytop-project/tracker#550, 2026-10-24).
      */
     fun analyze(dir: File, entries: List<DirEntry>, signature: Long, screened: Boolean = true): GameFinding? {
-        val registry = if (!screened || screen.matches(entries)) runCatching { EngineDetector.detect(rows, dir) }.getOrNull() else null
-        if (registry != null) return fromRegistry(dir, entries, registry, signature)
-        return fromOwnConfig(dir, entries, signature) ?: fromNative(dir, entries, signature)
+        fromOwnConfig(dir, entries, signature)?.let { return it }
+        val detected = if (!screened || screen.matches(entries)) {
+            runCatching { EngineDetector.analyze(rows, dir) }.getOrDefault(Detected.None)
+        } else {
+            Detected.None
+        }
+        return when (detected) {
+            is Detected.Found -> fromRegistry(dir, entries, detected.detection, signature)
+            // Games in more than one subfolder: a folder of games, which the walk goes into (#774).
+            is Detected.Ambiguous -> if (detected.spansFolders) null else fromCandidates(dir, entries, detected.candidates, signature)
+            Detected.None -> fromNative(dir, entries, signature)
+        }
+    }
+
+    /**
+     * One game whose entry is the person's to choose (several HTML pages with nothing to say which
+     * starts it): listed under what the candidates agree on, with no launch file, so Play asks
+     * which one before it runs ([DetectedConfig.Launch.Choose]).
+     */
+    private fun fromCandidates(dir: File, entries: List<DirEntry>, candidates: List<EngineDetection>, signature: Long): GameFinding {
+        val first = fromRegistry(dir, entries, candidates.first(), signature)
+        val engines = candidates.mapTo(HashSet()) { it.engine }
+        return first.copy(
+            name = candidates.mapTo(HashSet()) { it.title }.singleOrNull() ?: dir.name.ifBlank { dir.path },
+            engine = engines.singleOrNull(),
+            engineContext = candidates.mapTo(HashSet()) { it.engineContext }.singleOrNull(),
+            engineVersion = candidates.mapTo(HashSet()) { it.engineVersion }.singleOrNull(),
+            confidence = Confidence.MEDIUM,
+            launch = null,
+        )
     }
 
     /**
      * A folder whose own enginehost.json names an engine is that game, whatever the registry can
-     * tell from its files. The folder's config takes precedence at launch (docs/contract.md, "Where
-     * a game's config lives"), so the scan lists what Play would run. A game from sources with its
-     * config beside them, as the conformance Ren'Py game is, has nothing else to detect it by
-     * (mytop-project/tracker#774).
+     * tell from its files: an explicit manifest wins over detection. The folder's config takes
+     * precedence at launch (docs/contract.md, "Where a game's config lives"), so the scan lists what
+     * Play would run. The HTML conformance game is Twine-shaped and its config says html
+     * (d77e34b); listing it as Twine while Play ran it on the HTML core was the scan disagreeing
+     * with the launch. A game from sources with its config beside them, as the conformance Ren'Py
+     * game is, has nothing else to detect it by (mytop-project/tracker#774). A config that does
+     * not parse is no manifest, and detection answers as before.
      */
     private fun fromOwnConfig(dir: File, entries: List<DirEntry>, signature: Long): GameFinding? {
         if (entries.none { !it.isDirectory && it.name == CONFIG_FILE_NAME }) return null
@@ -241,7 +271,7 @@ class FolderAnalyzer(private val rows: List<EngineRow>) {
 
     companion object {
         /** Bumped when the analysis itself changes, so cached findings from the older logic are looked at again. */
-        const val SCAN_VERSION = 2L
+        const val SCAN_VERSION = 3L
         private const val MAX_WRAPPER_PEEKS = 4
         private const val MAX_EXECUTABLES = 8
         private const val MIN_GAME_EXECUTABLE = 200L * 1024

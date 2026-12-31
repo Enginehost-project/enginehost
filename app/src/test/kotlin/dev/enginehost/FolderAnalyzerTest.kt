@@ -178,6 +178,53 @@ class FolderAnalyzerTest {
         assertEquals("The Tale", strong.name)
     }
 
+    @Test
+    fun `a folder's own config wins over what its files look like`() {
+        // The HTML conformance game: a Twine-shaped page whose enginehost.json says html (d77e34b). Play runs it on
+        // the HTML core; the scan listed it as Twine.
+        val folder = File(tempRoot(), "html").apply { mkdirs() }
+        File(folder, "index.html").writeText("<tw-storydata name=\"Fixture\" format=\"Harlowe\" format-version=\"3.3.8\"></tw-storydata>")
+        File(folder, CONFIG_FILE_NAME).writeText(
+            """{"engine": "html", "engineContext": "compiled-html", "engineVersion": "1.0", "execFile": "index.html"}""",
+        )
+        val finding = analyze(folder)!!
+        assertEquals("html", finding.engine)
+        assertEquals("index.html", finding.launch)
+        assertEquals(Confidence.HIGH, finding.confidence)
+    }
+
+    @Test
+    fun `a config that does not parse leaves the folder to detection`() {
+        val folder = File(tempRoot(), "Story").apply { mkdirs() }
+        File(folder, "index.html").writeText("<tw-storydata name=\"The Tale\" format=\"SugarCube\" format-version=\"2.36.1\"></tw-storydata>")
+        File(folder, CONFIG_FILE_NAME).writeText("{ not json")
+        assertEquals("twine", analyze(folder)!!.engine)
+    }
+
+    @Test
+    fun `one game with several possible entry pages is listed with no entry chosen`() {
+        val folder = File(tempRoot(), "Chapters").apply { mkdirs() }
+        File(folder, "One.html").writeText("<tw-storydata name=\"One\" format=\"SugarCube\" format-version=\"2.36.1\"></tw-storydata>")
+        File(folder, "Two.html").writeText("<tw-storydata name=\"Two\" format=\"SugarCube\" format-version=\"2.36.1\"></tw-storydata>")
+        val finding = analyze(folder)!!
+        assertEquals("twine", finding.engine)
+        assertNull(finding.launch)
+        assertEquals("Chapters", finding.name)
+        assertEquals(Confidence.MEDIUM, finding.confidence)
+    }
+
+    @Test
+    fun `a folder of games is no game, so the walk goes into it`() {
+        val folder = File(tempRoot(), "Games").apply { mkdirs() }
+        File(folder, "a").mkdirs()
+        File(folder, "a/index.html").writeText("<html></html>")
+        File(folder, "b").mkdirs()
+        File(folder, "b/main.lua").writeText("function love.draw() end")
+        File(folder, "b/conf.lua").writeText("function love.conf(t) end")
+        val unscreened = analyzer.analyze(folder, DirEntries.list(folder).orEmpty(), 0L, screened = false)
+        assertNull(unscreened)
+    }
+
     // ---- Executables the registry does not know ------------------------------------
 
     @Test

@@ -283,15 +283,10 @@ object GameRunner {
                 is DetectedConfig.Launch.Document -> detected.json
                 is DetectedConfig.Launch.Unhosted ->
                     return ConfigRead.Stop(Plan.Failure(UnhostedEngine.explain(context, detected.detection)))
-                DetectedConfig.Launch.Open -> return ConfigRead.Stop(
-                    Plan.Detour(
-                        Intent(context, ConfigEditorActivity::class.java).apply {
-                            putExtra(ConfigEditorActivity.EXTRA_PATH, gameFolder.absolutePath)
-                            inlineJson?.let { putExtra(ConfigEditorActivity.EXTRA_CONFIG, it) }
-                        },
-                        notice = R.string.launch_needs_config,
-                    ),
-                )
+                DetectedConfig.Launch.Open -> return ConfigRead.Stop(gameSetup(context, gameFolder, inlineJson, R.string.launch_needs_config))
+                // Two readings fit and nothing said which: Game setup offers them, rather than the launch guessing.
+                is DetectedConfig.Launch.Choose ->
+                    return ConfigRead.Stop(gameSetup(context, gameFolder, inlineJson, R.string.launch_needs_choice))
             }
         }
         // The person's own choices for this game, from the library database; layered over the folder's file.
@@ -303,6 +298,14 @@ object GameRunner {
         }
         return ConfigRead.Ready(config, launchJson, testingJson, overridesJson)
     }
+
+    private fun gameSetup(context: Context, gameFolder: File, inlineJson: String?, notice: Int): Plan = Plan.Detour(
+        Intent(context, ConfigEditorActivity::class.java).apply {
+            putExtra(ConfigEditorActivity.EXTRA_PATH, gameFolder.absolutePath)
+            inlineJson?.let { putExtra(ConfigEditorActivity.EXTRA_CONFIG, it) }
+        },
+        notice = notice,
+    )
 
     /** The config [plan] would run [gameFolder] on, or null where [plan] stops or detours before choosing a core. */
     fun launchConfig(context: Context, gameFolder: File, inlineJson: String? = null, testing: Boolean = false): EngineConfig? =
