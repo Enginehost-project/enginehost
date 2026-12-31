@@ -1,0 +1,6 @@
+{
+  "engine": "html",
+  "engineContext": "compiled-html",
+  "engineVersion": "1.0",
+  "execFile": "index.html"
+}

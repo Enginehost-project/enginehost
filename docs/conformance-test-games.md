@@ -218,15 +218,16 @@ exercises in its own header. Assembly notes:
   the core's `compiled-html` context runs, but its runtime is a minimal
   original one, so no third-party story format is redistributed. Only the
   save link's passage is written to the story's `localStorage`, which the
-  Twine core maps into the Enginehost save directory; the next launch
+  HTML core maps into the Enginehost save directory; the next launch
   resumes from there. Enter/Space activates the first link, which is how
-  the harness's key event reaches the story. **Observed while writing this:**
-  the html core's *published* lines (`plugin/2.0-2.12`, `plugin/stable`)
-  correctly declare `engine: html`, but its `plugin-core` branch has
-  drifted to `engine: "twine"` (`dev.enginehost.twine.2_12.v1`), a family
-  name nothing in the host or the engines-database knows. The core owner
-  should reconcile that before the conformance suite runs against a
-  plugin-core build.
+  the harness's key event reaches the story. **Explicit config:** because
+  the game is Twine-shaped, Enginehost detects it as `twine` (intentionally,
+  and unchanged), which sent the launch to the core catalog instead of the
+  installed html bundle `dev.enginehost.html.v1` (native CI run 52794146112).
+  `test-games/html/enginehost.json` therefore selects `engine: html`,
+  `engineContext: compiled-html`, `engineVersion: 1.0` and
+  `execFile: index.html` explicitly, as the nscripter fixture does. It is a
+  fixture override only; Twine detection is preserved.
 - **nscripter** — `test-games/nscripter/0.txt` is a plain-text NScripter
   script in pure ASCII, so it runs under the engine's sjis, gbk and utf8
   script encodings alike. It follows the same pattern as the nscripter
@@ -417,7 +418,8 @@ authoring path exists for a free one:
   template's F5/F7 path is the save to observe).
 - The KAG3 template package: first boot under the 2.31-based runtime.
 - mkxp-z, mv/mz, flash_air fixtures: blocked as described above.
-- Two database/plugin inconsistencies observed while writing this:
-  `ags` has no enginehost mapping in the engines-database despite a
-  registered core, and the html core's plugin-core declares a
-  `twine` family the host does not know. Both are for their owners.
+- One database inconsistency observed while writing this: `ags` has no
+  enginehost mapping in the engines-database despite a registered core;
+  it is for its owner. The html fixture's Twine-shaped content is detected
+  as `twine` by design, so the fixture selects engine `html` explicitly in
+  its `enginehost.json` instead of changing detection.
