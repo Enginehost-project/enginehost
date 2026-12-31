@@ -5,6 +5,8 @@ name: Commit hygiene
 on:
   push:
   pull_request:
+  # By hand on any branch, develop included (the owner, 2026-12-31): checks the commit it is started on.
+  workflow_dispatch:
 
 permissions:
   contents: read

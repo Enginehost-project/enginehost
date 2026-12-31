@@ -50,8 +50,9 @@ permissions:
   contents: read
 
 jobs:
+  # Runs by hand on develop too (the owner, 2026-12-31: "Manual builds should be enabled on develop"),
+  # replacing 990ab2b, which kept direct manual runs off develop.
   build:
-    if: github.repository != 'Enginehost-project/enginehost' || github.ref != 'refs/heads/develop'
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout Enginehost (with submodules)
