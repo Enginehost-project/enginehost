@@ -7,8 +7,8 @@ same job, one script, two things it publishes from the same OUTPUTS/release-info
       Publishes the APKs and release-info.json under OUTPUTS to a brand new,
       permanent release tagged by this build's version
       (v<versionName>-dev.<run>). Never overwritten: a rebuild of the exact
-      same commit reuses (replaces) only that one tag, never any other
-      version's release. Notes are generated from the commit subjects since
+      same commit reuses that tag only when all existing asset digests match.
+      No versioned history or tag is deleted or replaced. Notes are generated from the commit subjects since
       the previous versioned release, grouped Added / Changed / Fixed
       (categorize_commits / render_sections -- the same grouping
       changelog-entry uses, one mechanism for both jobs).
@@ -164,30 +164,72 @@ def _check_assets(outputs, info):
         sys.exit("The APKs do not match their release-info.json; refusing to publish")
 
 
+def tag_commit(tag):
+    result = gh("api", f"repos/{REPO}/git/ref/tags/{tag}", check=False)
+    if result.returncode != 0:
+        if "HTTP 404" in result.stderr:
+            return None
+        sys.exit(f"Could not read the {tag} tag:\n{result.stderr}")
+    obj = json.loads(result.stdout)["object"]
+    current = obj.get("sha", "")
+    if obj.get("type") != "commit" or not re.fullmatch(r"[0-9a-f]{40}", current):
+        sys.exit(f"Refusing to replace a non-commit tag: {tag}")
+    return current
+
+
+def ensure_tag(tag, commit, *, channel=False):
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        sys.exit("Release publication requires an exact commit SHA")
+    old = tag_commit(tag)
+    if old is None:
+        gh("api", "-X", "POST", f"repos/{REPO}/git/refs",
+           "-f", f"ref=refs/tags/{tag}", "-f", f"sha={commit}")
+        return
+    if old == commit:
+        return
+    if not channel:
+        sys.exit(f"Refusing to replace immutable build tag {tag}")
+    if tag not in ("unstable", "testing", "stable", "latest"):
+        sys.exit(f"Not a channel alias: {tag}")
+    comparison = gh_json(f"repos/{REPO}/compare/{old}...{commit}")
+    if (comparison.get("status") != "ahead" or comparison.get("behind_by") != 0
+            or comparison.get("base_commit", {}).get("sha") != old
+            or comparison.get("merge_base_commit", {}).get("sha") != old):
+        sys.exit(f"Refusing to move {tag}: {old} is not an ancestor of {commit}")
+    gh("api", "-X", "PATCH", f"repos/{REPO}/git/refs/tags/{tag}",
+       "-f", f"sha={commit}", "-F", "force=false")
+
+
+def asset_digests(outputs):
+    return {name: "sha256:" + sha256(os.path.join(outputs, source)).lower()
+            for name, source in ASSETS}
+
+
 def publish_build(outputs):
     with open(os.path.join(outputs, "release-info.json")) as f:
         info = json.load(f)
     _check_assets(outputs, info)
     commit = info["commit"]
-
     tag = f"v{info['versionName']}"
+    if not BUILD_TAG_RE.fullmatch(tag):
+        sys.exit("Invalid immutable build tag")
+    previous = release_or_none(tag)
+    if previous is not None:
+        published = {asset["name"]: asset.get("digest") for asset in previous["assets"]}
+        if tag_commit(tag) != commit or previous.get("draft") or published != asset_digests(outputs):
+            sys.exit(f"Existing immutable release {tag} differs; refusing to replace it")
+        print(f"Exact immutable build {tag} already published")
+        return
+    ensure_tag(tag, commit)
     previous_tag, previous_commit = previous_build_release(exclude_tag=tag)
     notes = build_notes(commit, previous_tag, previous_commit)
-
-    # A rebuild of the same commit (or a retry after a cancelled run) reuses
-    # this exact tag: replace it rather than leaving a half-uploaded release
-    # or failing outright. Any OTHER version's release is never touched.
-    if release_or_none(tag) is not None:
-        gh("release", "delete", tag, "--yes", "--cleanup-tag")
-
-    stage = tempfile.mkdtemp()
-    files = []
-    for name, source in ASSETS:
-        shutil.copyfile(os.path.join(outputs, source), os.path.join(stage, name))
-        files.append(os.path.join(stage, name))
-
-    gh("release", "create", tag, *files, "--target", commit, "--prerelease",
-       "--title", f"Enginehost {tag}", "--notes", notes)
+    with tempfile.TemporaryDirectory() as stage:
+        files = []
+        for name, source in ASSETS:
+            shutil.copyfile(os.path.join(outputs, source), os.path.join(stage, name))
+            files.append(os.path.join(stage, name))
+        gh("release", "create", tag, *files, "--verify-tag", "--prerelease",
+           "--title", f"Enginehost {tag}", "--notes", notes)
     print(f"Published {tag} at {commit}")
 
 
@@ -198,27 +240,52 @@ def publish_channel(channel, outputs):
         info = json.load(f)
     _check_assets(outputs, info)
     commit = info["commit"]
-
     title = f"Enginehost — {channel} build"
-    notes = (
-        f"Automatically built from commit {commit} (build {info['versionCode']}). "
-        f"{ASSETS[0][0]} is the release build; {ASSETS[1][0]} is the debug build for test "
-        "rigs. Both are signed with the persistent Enginehost CI key, so either installs over "
-        "a previous one without uninstalling. release-info.json is what the in-app update "
-        "check reads. This release points to the latest published build of its channel. The "
-        f"permanent history lives in the versioned releases (v{info['versionName'].split('-dev.')[0]}"
-        "-dev.<build>)."
-    )
-
-    gh("release", "delete", channel, "--yes", "--cleanup-tag", check=False)
-    stage = tempfile.mkdtemp()
-    files = []
-    for name, source in ASSETS:
-        shutil.copyfile(os.path.join(outputs, source), os.path.join(stage, name))
-        files.append(os.path.join(stage, name))
+    notes = (f"Automatically built from commit {commit} (build {info['versionCode']}). "
+             "Both APKs are signed with the persistent Enginehost CI key. "
+             "The updater verifies release-info.json before installation; permanent versioned builds remain unchanged.")
     flags = ["--prerelease"] if channel in ("unstable", "testing") else []
-    gh("release", "create", channel, *files, "--target", commit,
-       "--title", title, "--notes", notes, *flags)
+    previous = release_or_none(channel)
+    # Advance only after independently proving ancestry; never force/delete a tag.
+    ensure_tag(channel, commit, channel=True)
+    with tempfile.TemporaryDirectory() as stage:
+        if previous is None:
+            files = []
+            for name, source in ASSETS:
+                path = os.path.join(stage, name)
+                shutil.copyfile(os.path.join(outputs, source), path)
+                files.append(path)
+            gh("release", "create", channel, *files, "--verify-tag", "--title", title,
+               "--notes", notes, *flags)
+        else:
+            # Stage new payloads first. Swap canonical assets one at a time and
+            # release-info last, so an interrupted swap fails the updater digest check.
+            for asset in previous["assets"]:
+                if asset["name"] in {STAGED_PREFIX + name for name, _ in ASSETS}:
+                    gh("api", "-X", "DELETE", f"repos/{REPO}/releases/assets/{asset['id']}")
+            files = []
+            for name, source in ASSETS:
+                path = os.path.join(stage, STAGED_PREFIX + name)
+                shutil.copyfile(os.path.join(outputs, source), path)
+                files.append(path)
+            gh("release", "upload", channel, *files)
+            fresh = release_or_none(channel)
+            if fresh is None or fresh["id"] != previous["id"]:
+                sys.exit(f"Channel release changed while staging: {channel}")
+            assets = {asset["name"]: asset for asset in fresh["assets"]}
+            expected = asset_digests(outputs)
+            if any(assets.get(STAGED_PREFIX + name, {}).get("digest") != digest for name, digest in expected.items()):
+                sys.exit(f"Channel staged asset digests do not match: {channel}")
+            if tag_commit(channel) != commit:
+                sys.exit(f"Channel tag changed while staging: {channel}")
+            for name, _ in ASSETS:
+                if name in assets:
+                    gh("api", "-X", "DELETE", f"repos/{REPO}/releases/assets/{assets[name]['id']}")
+                gh("api", "-X", "PATCH", f"repos/{REPO}/releases/assets/{assets[STAGED_PREFIX + name]['id']}",
+                   "-f", f"name={name}")
+            gh("api", "-X", "PATCH", f"repos/{REPO}/releases/{fresh['id']}",
+               "-f", f"name={title}", "-f", f"body={notes}",
+               "-F", f"prerelease={'true' if flags else 'false'}")
     print(f"Updated the {channel} release to {commit}")
 
 

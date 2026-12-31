@@ -118,7 +118,7 @@ jobs:
     # Keep the release token away from Gradle. Stable also updates the
     # legacy tag already used by installed copies of Enginehost.
     needs: build
-    if: (github.ref == 'refs/heads/unstable' || github.ref == 'refs/heads/testing' || github.ref == 'refs/heads/stable') && (github.event_name == 'push' || (inputs.source_sha == github.sha && (inputs.source_ref == github.ref || inputs.source_ref == github.ref_name)))
+    if: github.server_url == 'https://github.com' && github.repository == 'Enginehost-project/enginehost' && (github.ref == 'refs/heads/unstable' || github.ref == 'refs/heads/testing' || github.ref == 'refs/heads/stable') && (github.event_name == 'push' || (inputs.source_sha == github.sha && (inputs.source_ref == github.ref || inputs.source_ref == github.ref_name)))
     concurrency:
       group: android-release-${{ github.ref_name }}
       cancel-in-progress: false
@@ -167,7 +167,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: python3 build-scripts/release_channel.py publish-build outputs
+        run: |
+          set -euo pipefail
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)" != "$GITHUB_SHA" ]; then
+            echo "A newer commit has been promoted; refusing stale publication."
+            exit 1
+          fi
+          python3 build-scripts/release_channel.py publish-build outputs
       - name: Update the release channel
         env:
           GH_TOKEN: ${{ github.token }}
