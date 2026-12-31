@@ -13,10 +13,17 @@ on:
   workflow_dispatch:
     inputs:
       channel:
-        description: The channel to build and test, or this-branch for the dispatch branch except develop
+        description: The channel to build and test, or this-branch for the dispatch branch (develop needs source_sha)
         type: choice
         options: [all, unstable, testing, stable, this-branch]
         default: all
+      source_sha:
+        # Qualifies one exact develop commit through the harness without promoting it: required
+        # for this-branch on develop, and it must be the commit the dispatch ran on. Nothing here
+        # publishes; the job's token can only read.
+        description: For this-branch on develop, the full develop commit SHA to qualify
+        type: string
+        default: ""
       lockdown:
         # The #550 rollout's middle step for a core that runs unsandboxed: play its test game
         # with the lockdown forced on (debug.enginehost.lockdown 1), before it declares
@@ -51,8 +58,9 @@ concurrency:
 
 jobs:
   emulator:
-    # Dispatching from develop can check the release channels, but cannot build develop itself.
-    if: github.ref != 'refs/heads/develop' || (github.event_name != 'push' && inputs.channel != 'this-branch')
+    # Dispatching from develop checks the release channels, and builds develop itself only for an
+    # exact commit: this-branch with source_sha equal to the dispatched commit.
+    if: github.ref != 'refs/heads/develop' || (github.event_name != 'push' && (inputs.channel != 'this-branch' || inputs.source_sha == github.sha))
     name: ${{ matrix.ref }}
     strategy:
       fail-fast: false
@@ -65,10 +73,21 @@ jobs:
       - name: Checkout (with submodules)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ github.event_name == 'push' && github.sha || matrix.ref }}
+          ref: ${{ (github.event_name == 'push' || inputs.source_sha != '') && github.sha || matrix.ref }}
           submodules: recursive
           fetch-depth: 1
           persist-credentials: false
+
+      - name: Verify the requested exact commit
+        if: inputs.source_sha != ''
+        env:
+          EXPECTED_SHA: ${{ inputs.source_sha }}
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          test "$CHANNEL" = this-branch
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          git submodule status --recursive
 
       - name: Set up JDK 17
         uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4

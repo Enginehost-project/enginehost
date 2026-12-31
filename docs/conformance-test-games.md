@@ -47,6 +47,10 @@ Layer 1b is `.github/workflows/conformance-emulator.yml`, nightly and on dispatc
 nightly and a dispatch build and test each release channel, `unstable`, `testing` and `stable` (or the one channel
 picked, or the branch it was started on), one job per channel with its own results artifact; a push of the harness
 tests the commit pushed. The owner: "We also need those tests to check all three channels".
+Develop is not built unless asked for one exact commit: a dispatch on `develop` with `this-branch` and
+`source_sha` set to the dispatched commit plays that commit's debug Enginehost, and nothing is promoted or
+published (the owner, 2026-12-31: qualify "the exact develop SHA through the existing emulator harness
+without promoting or releasing anything").
 It builds that commit's debug Enginehost and fetches each family's rolling unstable core from
 the core's own releases. It boots an x86_64 API 34 emulator with software GL on the plain AOSP
 image (no Google Play services, whose dying processes took the HTML game's runtime with them on
