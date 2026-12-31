@@ -4,15 +4,19 @@ import android.os.ParcelFileDescriptor
 import dev.enginehost.runtime.BrokerListing
 import dev.enginehost.runtime.IEngineFileBroker
 import java.io.File
-import java.io.IOException
 
 /**
  * [IEngineFileBroker] bound to one root -- the game folder (read-only) or
  * the save folder (read-write) -- for exactly one launch. Path safety is
  * the same [resolveWithinRoot] every other in-process file access in this
- * app already uses.
+ * app already uses. Writes are staged by [WriteStages]: per-session stage
+ * names, deleted when a write is aborted or the session ends uncommitted.
  */
-internal class HostFileBroker(private val root: File, private val readOnly: Boolean) : IEngineFileBroker.Stub() {
+internal class HostFileBroker(
+    private val root: File,
+    private val readOnly: Boolean,
+    private val stages: WriteStages = WriteStages(),
+) : IEngineFileBroker.Stub() {
     override fun list(relativePath: String): Array<String> =
         runCatching { resolveWithinRoot(root, relativePath).list() ?: emptyArray() }.getOrDefault(emptyArray())
 
@@ -25,15 +29,26 @@ internal class HostFileBroker(private val root: File, private val readOnly: Bool
         return runCatching {
             val target = resolveWithinRoot(root, relativePath)
             target.parentFile?.mkdirs()
-            ParcelFileDescriptor.open(pendingWritePath(target), WRITE_MODE)
-        }.getOrNull()
+            ParcelFileDescriptor.open(stages.stage(relativePath, target), WRITE_MODE)
+        }.onFailure { stages.abort(relativePath) }.getOrNull()
     }
 
     override fun commitWrite(relativePath: String) {
         check(!readOnly) { "the game folder is read-only" }
-        val target = resolveWithinRoot(root, relativePath)
-        val pending = pendingWritePath(target)
-        if (!pending.renameTo(target)) throw IOException("could not put $relativePath in place")
+        stages.commit(relativePath, resolveWithinRoot(root, relativePath))
+    }
+
+    override fun abortWrite(relativePath: String) {
+        if (readOnly) return
+        stages.abort(relativePath)
+    }
+
+    /**
+     * The session is over (it ended, failed or its runtime died): writes it left open are deleted,
+     * never published. Called by [IsolatedRuntimeHost] at teardown.
+     */
+    fun discardUncommitted() {
+        stages.discardAll()
     }
 
     override fun delete(relativePath: String): Boolean {
@@ -45,7 +60,7 @@ internal class HostFileBroker(private val root: File, private val readOnly: Bool
         val directory = resolveWithinRoot(root, relativePath)
         val children = directory.listFiles() ?: return null
         // A write still waiting for commitWrite is not an entry yet.
-        val visible = children.filterNot { it.name.endsWith(PENDING_SUFFIX) }
+        val visible = children.filterNot { WriteStages.isStage(it.name) }
         val info = LongArray(visible.size * 3)
         visible.forEachIndexed { i, child ->
             val isDirectory = child.isDirectory
@@ -73,17 +88,7 @@ internal class HostFileBroker(private val root: File, private val readOnly: Bool
         return from.renameTo(to)
     }
 
-    /**
-     * A fresh file beside [target]'s eventual name: nothing appears under
-     * that name until [commitWrite] renames it there, matching
-     * EngineFileBroker's own contract (crash or no commit, no visible
-     * partial write). Not a per-write random name: at most one write per
-     * relativePath is ever open at a time, by contract.
-     */
-    private fun pendingWritePath(target: File): File = File(target.parentFile, "${target.name}$PENDING_SUFFIX")
-
     companion object {
-        private const val PENDING_SUFFIX = ".isolated-write"
         private const val WRITE_MODE =
             ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE
     }

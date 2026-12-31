@@ -35,9 +35,13 @@ internal class IsolatedAudioBridge private constructor(
     private val ownedFd: FileDescriptor,
     val sampleRate: Int,
 ) {
-    private var audioTrack: AudioTrack? = null
+    @Volatile private var audioTrack: AudioTrack? = null
     private var playbackThread: Thread? = null
     @Volatile private var playing = false
+
+    /** Set by [close]: whichever of [close] and the playback thread finishes last releases the track and ring. */
+    @Volatile private var closing = false
+    private val released = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** A descriptor the isolated service can pass on to its plugin; a fresh dup each call, closed by whoever receives it. */
     fun pluginSideBuffer(): ParcelFileDescriptor = ParcelFileDescriptor.dup(ownedFd)
@@ -83,6 +87,7 @@ internal class IsolatedAudioBridge private constructor(
     }
 
     fun startPlayback() {
+        if (closing) return
         val existing = audioTrack
         if (existing != null) {
             if (playing) existing.play()
@@ -166,6 +171,8 @@ internal class IsolatedAudioBridge private constructor(
                     playing = false
                     runCatching { track.stop() }
                 }
+                // close() gave up waiting for this thread: it releases what it was still using.
+                if (closing) release()
             }
         }, "enginehost-isolated-audio")
         playbackThread = thread
@@ -181,11 +188,25 @@ internal class IsolatedAudioBridge private constructor(
         return if (offset < 0) offset + RING_CAPACITY else offset
     }
 
+    /**
+     * Ends playback. The ring's descriptor and the track are released only once the playback thread
+     * has ended: closing them under a thread still in pread, pwrite or write (a join that timed out)
+     * left it on a closed descriptor, or on whatever file reused that number next, and a pwrite of
+     * the read position could land in that other file. A thread that outlives the wait releases them
+     * itself as it ends.
+     */
     fun close() {
+        closing = true
         playing = false
         audioTrack?.let { runCatching { it.stop() } }
-        playbackThread?.let { runCatching { it.join(500) } }
+        val thread = playbackThread
+        thread?.let { runCatching { it.join(500) } }
         playbackThread = null
+        if (thread == null || !thread.isAlive) release()
+    }
+
+    private fun release() {
+        if (!released.compareAndSet(false, true)) return
         audioTrack?.let { runCatching { it.release() } }
         audioTrack = null
         runCatching { Os.close(ownedFd) }

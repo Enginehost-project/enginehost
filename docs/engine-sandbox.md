@@ -490,7 +490,16 @@ platform, without the objections above:
   Windows filesystems these games target). Reads are the host's read-only
   descriptor, seekable and mmap-able. Writes go to a fresh file that
   replaces the real one when the engine closes it; an update without
-  `O_TRUNC` copies the old bytes in first. Listings are fetched once
+  `O_TRUNC` copies the old bytes in first. A write that is not published (a
+  failed flush or commit, a descriptor closed behind the layer, a failed
+  copy-in) has its stage dropped (`IEngineFileBroker.abortWrite`), and when
+  a session ends, however it ends, the host deletes the stages it still
+  has open. Stage names carry the session's token, so two sessions writing
+  one save at once (a restart while the old runtime is still going away)
+  never share a stage; a stage left by a session whose process died is
+  swept at the next launch once it is ten minutes old (decided 2026-12-31;
+  before, every abandoned stage stayed in the save folder as a hidden
+  `.isolated-write` file). Listings are fetched once
   (`IEngineFileBroker.listEntries`, names with kind, size and modified time
   in one transaction) and cached; changes made through the layer drop the
   listings they touch. `chdir` into a folder is remembered by the layer,

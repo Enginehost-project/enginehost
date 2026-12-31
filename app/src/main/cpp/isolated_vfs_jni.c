@@ -19,7 +19,7 @@
 
 static JavaVM *g_vm;
 static jclass g_class;
-static jmethodID g_open_read, g_open_write, g_commit_write, g_remove, g_make_directory, g_rename, g_list;
+static jmethodID g_open_read, g_open_write, g_commit_write, g_abort_write, g_remove, g_make_directory, g_rename, g_list;
 static jfieldID g_listing_names, g_listing_info;
 static jmethodID g_engine_exited;
 
@@ -63,6 +63,10 @@ static int broker_open_write(void *context, const char *relative) {
 
 static int broker_commit_write(void *context, const char *relative) {
     return call_path(g_commit_write, context, relative);
+}
+
+static int broker_abort_write(void *context, const char *relative) {
+    return call_path(g_abort_write, context, relative);
 }
 
 static int broker_remove(void *context, const char *relative) {
@@ -173,6 +177,7 @@ static int mount_root(JNIEnv *env, jstring root, int which, int writable) {
         .open_read = broker_open_read,
         .open_write = broker_open_write,
         .commit_write = broker_commit_write,
+        .abort_write = broker_abort_write,
         .remove = broker_remove,
         .make_directory = broker_make_directory,
         .rename = broker_rename,
@@ -193,6 +198,7 @@ Java_dev_enginehost_IsolatedVfs_install0(JNIEnv *env, jclass local, jstring game
     g_open_read = (*env)->GetStaticMethodID(env, g_class, "openRead", "(ILjava/lang/String;)I");
     g_open_write = (*env)->GetStaticMethodID(env, g_class, "openWrite", "(ILjava/lang/String;)I");
     g_commit_write = (*env)->GetStaticMethodID(env, g_class, "commitWrite", "(ILjava/lang/String;)I");
+    g_abort_write = (*env)->GetStaticMethodID(env, g_class, "abortWrite", "(ILjava/lang/String;)I");
     g_remove = (*env)->GetStaticMethodID(env, g_class, "remove", "(ILjava/lang/String;)I");
     g_make_directory = (*env)->GetStaticMethodID(env, g_class, "makeDirectory", "(ILjava/lang/String;)I");
     g_rename = (*env)->GetStaticMethodID(env, g_class, "rename", "(ILjava/lang/String;Ljava/lang/String;)I");

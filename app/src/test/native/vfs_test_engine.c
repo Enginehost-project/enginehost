@@ -25,6 +25,9 @@
 
 int vfs_test_mount(const char *virtual_root, const char *real_root, int which, int writable);
 void vfs_test_fail_next_write(void);
+void vfs_test_fail_next_write_in(int which);
+void vfs_test_fail_next_commit_in(int which);
+int vfs_test_aborted(void);
 extern int __real_close(int fd);
 const struct enginehost_vfs_table *ehvfs_table(void);
 void vfs_test_watch_exit(void);
@@ -65,6 +68,134 @@ static char *read_all(const char *path) {
     buffer[n] = '\0';
     fclose(f);
     return buffer;
+}
+
+/* Whether a real stage file is left beside `real_target` (the layer's listing would hide it). */
+static int stage_left(const char *real_target) {
+    char stage[4200];
+    snprintf(stage, sizeof stage, "%s.isolated-write", real_target);
+    struct stat info;
+    return stat(stage, &info) == 0;
+}
+
+/* How many stage files are left anywhere directly in real directory `dir`. */
+static int stages_in(const char *dir) {
+    DIR *d = opendir(dir);
+    if (d == NULL) return -1;
+    int n = 0;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        size_t length = strlen(e->d_name);
+        if (length > 15 && strcmp(e->d_name + length - 15, ".isolated-write") == 0) n++;
+    }
+    closedir(d);
+    return n;
+}
+
+#define SESSIONS 3
+#define WRITERS 3
+#define ROUNDS 40
+
+struct writer {
+    const char *root;  /* the session's virtual save folder */
+    int which;         /* its broker root, for injected failures */
+    int number;
+    int injects;       /* this writer makes the session's writes fail now and then */
+    int failed;        /* saves that failed and were retried */
+    int errors;        /* anything unexpected */
+};
+
+/*
+ * One engine thread saving ROUNDS times: its own slot, and a save every writer of the
+ * session shares (EBUSY while another writer has it staged, by contract; retried).
+ */
+static void *save_loop(void *argument) {
+    struct writer *w = argument;
+    char path[256], content[64];
+    for (int round = 0; round < ROUNDS; round++) {
+        for (int shared = 0; shared < 2; shared++) {
+            if (shared) snprintf(path, sizeof path, "%s/shared.sav", w->root);
+            else snprintf(path, sizeof path, "%s/slot%d.sav", w->root, w->number);
+            snprintf(content, sizeof content, "%s %d %d", w->root, w->number, round);
+            for (int attempt = 0; attempt < 1000; attempt++) {
+                if (w->injects && round % 7 == 3 && attempt == 0) vfs_test_fail_next_write_in(w->which);
+                FILE *f = fopen(path, "wb");
+                if (f == NULL) {
+                    if (errno != EBUSY) {
+                        w->errors++;
+                        break;
+                    }
+                    usleep(100);
+                    continue;
+                }
+                setvbuf(f, NULL, _IONBF, 0);
+                int wrote = fputs(content, f) >= 0;
+                if (fclose(f) == 0 && wrote) break;
+                w->failed++;
+            }
+        }
+    }
+    return NULL;
+}
+
+/*
+ * Three sessions' save folders at once (the shape of a restart while the old runtime is still
+ * going), each with three engine threads saving, one session failing writes now and then.
+ * Every save must land in its own session's folder, and no stage may be left anywhere.
+ */
+static void concurrent_sessions(const char *base) {
+    static char real[SESSIONS][4096], roots[SESSIONS][64];
+    static const int which[SESSIONS] = { 1, 2, 3 };
+    for (int s = 0; s < SESSIONS; s++) {
+        if (s == 0) {
+            snprintf(real[s], sizeof real[s], "%s/save", base);
+            snprintf(roots[s], sizeof roots[s], "%s", SAVE);
+        } else {
+            snprintf(real[s], sizeof real[s], "%s/session%d", base, s);
+            snprintf(roots[s], sizeof roots[s], "/enginehost-test/session%d", s);
+            mkdir(real[s], 0755);
+            CHECK(vfs_test_mount(roots[s], real[s], which[s], 1) == 0);
+        }
+    }
+    int aborted_before = vfs_test_aborted();
+    struct writer writers[SESSIONS][WRITERS];
+    pthread_t threads[SESSIONS][WRITERS];
+    for (int s = 0; s < SESSIONS; s++) {
+        for (int t = 0; t < WRITERS; t++) {
+            writers[s][t] = (struct writer) { roots[s], which[s], t, s == 1 && t == 0, 0, 0 };
+            CHECK(pthread_create(&threads[s][t], NULL, save_loop, &writers[s][t]) == 0);
+        }
+    }
+    int failed = 0;
+    for (int s = 0; s < SESSIONS; s++) {
+        for (int t = 0; t < WRITERS; t++) {
+            CHECK(pthread_join(threads[s][t], NULL) == 0);
+            CHECK(writers[s][t].errors == 0);
+            failed += writers[s][t].failed;
+        }
+    }
+    /* Failures really happened, and each one's stage was dropped. */
+    CHECK(failed > 0);
+    CHECK(vfs_test_aborted() - aborted_before >= failed);
+    char path[4300], expected[128];
+    for (int s = 0; s < SESSIONS; s++) {
+        CHECK(stages_in(real[s]) == 0);
+        for (int t = 0; t < WRITERS; t++) {
+            snprintf(path, sizeof path, "%s/slot%d.sav", real[s], t);
+            snprintf(expected, sizeof expected, "%s %d %d", roots[s], t, ROUNDS - 1);
+            char *text = read_all(path);
+            CHECK(text != NULL && strcmp(text, expected) == 0);
+        }
+        /* The shared save is some writer of this session's, never another session's. */
+        snprintf(path, sizeof path, "%s/shared.sav", real[s]);
+        char *text = read_all(path);
+        CHECK(text != NULL && strncmp(text, roots[s], strlen(roots[s])) == 0 && text[strlen(roots[s])] == ' ');
+        /* No reservation outlived its writer: every path opens for writing again. */
+        snprintf(path, sizeof path, "%s/shared.sav", roots[s]);
+        FILE *f = fopen(path, "ab");
+        CHECK(f != NULL);
+        if (f != NULL) CHECK(fclose(f) == 0);
+    }
 }
 
 int main(void) {
@@ -231,6 +362,9 @@ int main(void) {
     }
     text = read_all(SAVE "/old.sav");
     CHECK(text != NULL && strcmp(text, "abXYef!") == 0);
+    /* ...and its stage is gone for real, not only hidden from the listing. */
+    snprintf(path, sizeof path, "%s/old.sav", save);
+    CHECK(!stage_left(path));
 
     /* A prior stdio write error remains a failed save even if fclose itself
        has no bytes left to flush. A newly staged save must stay invisible. */
@@ -246,6 +380,8 @@ int main(void) {
     CHECK(stat(SAVE "/failed.sav", &info) == -1 && errno == ENOENT);
     errno = 0;
     CHECK(stat(SAVE "/failed.sav.isolated-write", &info) == -1 && errno == ENOENT);
+    snprintf(path, sizeof path, "%s/failed.sav", save);
+    CHECK(!stage_left(path));
     /* Retrying the same staged path works normally. */
     f = fopen(SAVE "/failed.sav", "wb");
     CHECK(f != NULL);
@@ -268,6 +404,31 @@ int main(void) {
     }
     text = read_all(SAVE "/raw-old.sav");
     CHECK(text != NULL && strcmp(text, "raw committed") == 0);
+    snprintf(path, sizeof path, "%s/raw-old.sav", save);
+    CHECK(!stage_left(path));
+
+    /* A commit the broker refuses publishes nothing and leaves no stage; a retry lands. */
+    vfs_test_fail_next_commit_in(1);
+    f = fopen(SAVE "/commit-refused.sav", "wb");
+    CHECK(f != NULL);
+    if (f != NULL) {
+        CHECK(fputs("refused", f) >= 0);
+        errno = 0;
+        CHECK(fclose(f) == EOF && errno == EIO);
+    }
+    snprintf(path, sizeof path, "%s/commit-refused.sav", save);
+    errno = 0;
+    CHECK(stat(path, &info) == -1 && errno == ENOENT);
+    CHECK(!stage_left(path));
+    fd = open(SAVE "/commit-refused.sav", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    CHECK(fd >= 0);
+    if (fd >= 0) {
+        CHECK(write(fd, "landed", 6) == 6);
+        CHECK(close(fd) == 0);
+    }
+    text = read_all(path);
+    CHECK(text != NULL && strcmp(text, "landed") == 0);
+    CHECK(!stage_left(path));
     fd = open(SAVE "/raw-old.sav", O_WRONLY | O_TRUNC);
     CHECK(fd >= 0);
     if (fd >= 0) {
@@ -388,6 +549,8 @@ int main(void) {
     write_real(path, "plain");
     text = read_all(path);
     CHECK(text != NULL && strcmp(text, "plain") == 0);
+
+    concurrent_sessions(base);
 
     /* exit() from an engine thread ends that thread and tells the host; the process goes on. */
     vfs_test_watch_exit();

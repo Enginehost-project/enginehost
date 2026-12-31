@@ -16,7 +16,9 @@
  * - A file opened for writing is a fresh host file that replaces the real
  *   one when the engine closes it (close or fclose). Opening an existing
  *   file for update without O_TRUNC copies its bytes in first, so "r+" and
- *   append keep working.
+ *   append keep working. A write that is not published (a failed flush or
+ *   commit, a descriptor closed behind the layer) has its stage dropped
+ *   through the broker's abort_write, so nothing of it stays behind.
  * - Directory listings are fetched once and cached; a change made through
  *   this layer drops the cached listings it touches.
  * - chdir into a root is remembered here (the isolated process could not
@@ -367,16 +369,34 @@ static void forget_parent_listing(int mount, const char *relative) {
     }
 }
 
-static void discard_pending(struct pending *p) {
+/*
+ * Tells the broker a stage will never be committed, so its file does not
+ * outlive the write. Before this, every abandoned stage (a failed flush, a
+ * descriptor closed behind the layer's back, a failed copy-in or commit)
+ * stayed in the save folder as a hidden ".isolated-write" file for good.
+ */
+static void abort_stage(int mount, const char *relative) {
+    const struct ehvfs_broker *broker = &g_mounts[mount].broker;
+    if (broker->abort_write != NULL) (void) broker->abort_write(broker->context, relative);
+}
+
+static void free_pending(struct pending *p) {
     free(p->relative);
     free(p);
+}
+
+/* A write that will not be published: its stage is dropped and its reservation released. */
+static void discard_pending(struct pending *p) {
+    abort_stage(p->mount, p->relative);
+    free_pending(p);
 }
 
 static int commit(struct pending *p) {
     const struct ehvfs_broker *broker = &g_mounts[p->mount].broker;
     int result = broker->commit_write(broker->context, p->relative);
+    if (result < 0) abort_stage(p->mount, p->relative);
     forget_parent_listing(p->mount, p->relative);
-    discard_pending(p);
+    free_pending(p);
     return result;
 }
 
@@ -446,6 +466,7 @@ static int open_in_mount(const struct target *target, int flags, int *out_fd) {
         if (old >= 0) close(old);
         if (result < 0) {
             close(fd);
+            abort_stage(target->mount, target_relative);
             return result;
         }
     }
@@ -458,6 +479,7 @@ static int open_in_mount(const struct target *target, int flags, int *out_fd) {
     int remembered = remember_pending(fd, target->mount, target_relative);
     if (remembered < 0) {
         close(fd);
+        abort_stage(target->mount, target_relative);
         return remembered;
     }
     *out_fd = fd;
@@ -562,11 +584,12 @@ static FILE *vfs_fopen(const char *path, const char *mode) {
     FILE *stream = fdopen(fd, fdopen_mode);
     if (stream == NULL) {
         int saved = errno;
+        /* Dropped under the lock: once the reservation is gone, a new writer could stage the same path. */
         pthread_mutex_lock(&g_lock);
         struct pending *p = take_pending(fd);
-        pthread_mutex_unlock(&g_lock);
-        if (p != NULL) discard_pending(p);
         close(fd);
+        if (p != NULL) discard_pending(p);
+        pthread_mutex_unlock(&g_lock);
         errno = saved;
     }
     return stream;

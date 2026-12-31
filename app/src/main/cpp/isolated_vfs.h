@@ -36,6 +36,12 @@ struct ehvfs_broker {
     /* A descriptor to a fresh, empty file that becomes `relative` on commit_write. */
     int (*open_write)(void *context, const char *relative);
     int (*commit_write)(void *context, const char *relative);
+    /*
+     * Drops the stage open_write made for `relative` without publishing it: the
+     * write failed, was abandoned, or its commit failed. Optional (NULL: the
+     * broker cleans up on its own); its result is advisory.
+     */
+    int (*abort_write)(void *context, const char *relative);
     int (*remove)(void *context, const char *relative);
     int (*make_directory)(void *context, const char *relative);
     int (*rename)(void *context, const char *from, const char *to);

@@ -80,6 +80,12 @@ internal object IsolatedVfs {
     }
 
     @JvmStatic
+    fun abortWrite(root: Int, relative: String): Int = answer {
+        broker(root)?.abortWrite(relative) ?: return@answer -EIO
+        0
+    }
+
+    @JvmStatic
     fun remove(root: Int, relative: String): Int = answer {
         if (broker(root)?.delete(relative) == true) 0 else -ENOENT
     }

@@ -62,6 +62,9 @@ internal class IsolatedRuntimeHost(private val activity: RuntimeActivity) {
     /** A frame has reached the screen: an engine's [EngineHost.fail] from here on is the game stopping, not a failed start. */
     private var showedGame = false
     private var audioBridge: IsolatedAudioBridge? = null
+
+    /** This session's game and save folder brokers, whose open writes are deleted when it ends ([discardWrites]). */
+    private val fileBrokers = java.util.concurrent.CopyOnWriteArrayList<HostFileBroker>()
     /**
      * Set once by [start]; also used from [frameStep] when the isolated
      * peer dies mid-run (dq-sandbox-04, BlueStacks): that case used to
@@ -80,6 +83,15 @@ internal class IsolatedRuntimeHost(private val activity: RuntimeActivity) {
         stepping = false
         audioBridge?.pausePlayback()
         activity.finish()
+    }
+
+    /**
+     * The session's writes that were never committed are deleted: the runtime that would have
+     * committed them has stopped. Idempotent.
+     */
+    private fun discardWrites() {
+        fileBrokers.forEach { runCatching { it.discardUncommitted() } }
+        fileBrokers.clear()
     }
 
     private fun reportRuntimeStopped(message: String) {
@@ -156,6 +168,15 @@ internal class IsolatedRuntimeHost(private val activity: RuntimeActivity) {
                         // fails). The host owns real output instead; this is what it hands
                         // over for the isolated side to fill (docs/engine-sandbox.md "Audio").
                         val bridge = IsolatedAudioBridge.create()
+                        // Writes an earlier session left open when it died go first; this session's
+                        // own are deleted when it ends, however it ends.
+                        runCatching {
+                            if (installed.writesGameFolder) WriteStages.sweep(gameFolder)
+                            WriteStages.sweep(saveFolder)
+                        }.onFailure { Log.w(TAG, "Could not clear earlier sessions' unfinished writes", it) }
+                        val gameBroker = HostFileBroker(gameFolder, readOnly = !installed.writesGameFolder)
+                        val saveBroker = HostFileBroker(saveFolder, readOnly = false)
+                        fileBrokers += listOf(gameBroker, saveBroker)
                         try {
                             svc.init(
                                 dexFds, installed.entrypointClass,
@@ -165,8 +186,8 @@ internal class IsolatedRuntimeHost(private val activity: RuntimeActivity) {
                                 runtimeRequirements.keys.toTypedArray(), runtimeRequirements.values.toTypedArray(),
                                 runtimeComponents.keys.toTypedArray(), runtimeComponents.values.toTypedArray(),
                                 restartArguments,
-                                HostFileBroker(gameFolder, readOnly = !installed.writesGameFolder),
-                                HostFileBroker(saveFolder, readOnly = false),
+                                gameBroker,
+                                saveBroker,
                                 gameFolder.absolutePath, installed.writesGameFolder, saveFolder.absolutePath,
                                 bridge?.pluginSideBuffer(), bridge?.sampleRate ?: 0,
                                 sandboxBroker, sandboxLearn,
@@ -270,6 +291,8 @@ internal class IsolatedRuntimeHost(private val activity: RuntimeActivity) {
             override fun onServiceDisconnected(name: ComponentName) {
                 if (connection !== this) return
                 service = null
+                // The isolated process is gone, and any write it had open with it.
+                discardWrites()
                 val failedStartup = settle { onFailure("The isolated runtime disconnected during startup") }
                 if (!failedStartup && view != null) {
                     stepping = false
@@ -374,6 +397,7 @@ internal class IsolatedRuntimeHost(private val activity: RuntimeActivity) {
         frameBufferPfd = null
         frameBufferFile?.let { runCatching { it.delete() } }
         frameBufferFile = null
+        discardWrites()
     }
 
     private fun onLoop(block: () -> Unit) {

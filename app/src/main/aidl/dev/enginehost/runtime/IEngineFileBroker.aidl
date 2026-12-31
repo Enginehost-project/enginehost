@@ -33,4 +33,11 @@ interface IEngineFileBroker {
 
     /** Moves one entry to another name in the same root, replacing a file already there; false if it could not. */
     boolean rename(String fromPath, String toPath);
+
+    /**
+     * Drops the stage openWrite made for relativePath without publishing it
+     * (the write failed or was abandoned). Nothing changes under
+     * relativePath; a path with no open stage is a no-op.
+     */
+    void abortWrite(String relativePath);
 }

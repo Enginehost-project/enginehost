@@ -16,11 +16,29 @@
 
 #include "isolated_vfs.h"
 
-static char g_real[2][1024];
-static int g_fail_next_write;
+/* Up to four roots: one session's game and save folders, or two sessions' save folders. */
+static char g_real[4][1024];
+static int g_fail_next_write[4];
+static int g_fail_next_commit[4];
+static int g_aborted;
+
+/* The next write staged in root `which` fails its writes with a real ENOSPC. */
+void vfs_test_fail_next_write_in(int which) {
+    __atomic_store_n(&g_fail_next_write[which], 1, __ATOMIC_SEQ_CST);
+}
 
 void vfs_test_fail_next_write(void) {
-    g_fail_next_write = 1;
+    vfs_test_fail_next_write_in(1);
+}
+
+/* The next commit in root `which` fails as a rename that cannot happen would. */
+void vfs_test_fail_next_commit_in(int which) {
+    __atomic_store_n(&g_fail_next_commit[which], 1, __ATOMIC_SEQ_CST);
+}
+
+/* How many stages the layer has aborted so far. */
+int vfs_test_aborted(void) {
+    return __atomic_load_n(&g_aborted, __ATOMIC_SEQ_CST);
 }
 
 static void real_path(void *context, const char *relative, char *out) {
@@ -41,8 +59,7 @@ static int fake_open_write(void *context, const char *relative) {
     real_path(context, relative, path);
     strncat(path, ".isolated-write", sizeof path - strlen(path) - 1);
     int fd = open(path, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-    if (fd >= 0 && g_fail_next_write) {
-        g_fail_next_write = 0;
+    if (fd >= 0 && __atomic_exchange_n(&g_fail_next_write[(intptr_t) context], 0, __ATOMIC_SEQ_CST)) {
         close(fd);
         /* The stage exists but the descriptor fails writes with real ENOSPC. */
         fd = open("/dev/full", O_RDWR | O_CLOEXEC);
@@ -54,7 +71,17 @@ static int fake_commit_write(void *context, const char *relative) {
     char path[4096], pending[4200];
     real_path(context, relative, path);
     snprintf(pending, sizeof pending, "%s.isolated-write", path);
+    if (__atomic_exchange_n(&g_fail_next_commit[(intptr_t) context], 0, __ATOMIC_SEQ_CST)) return -EIO;
     return rename(pending, path) == 0 ? 0 : -errno;
+}
+
+/* As HostFileBroker's abortWrite: the stage goes, the destination is untouched. */
+static int fake_abort_write(void *context, const char *relative) {
+    char path[4096], pending[4200];
+    real_path(context, relative, path);
+    snprintf(pending, sizeof pending, "%s.isolated-write", path);
+    __atomic_add_fetch(&g_aborted, 1, __ATOMIC_SEQ_CST);
+    return unlink(pending) == 0 || errno == ENOENT ? 0 : -errno;
 }
 
 static int fake_remove(void *context, const char *relative) {
@@ -115,6 +142,7 @@ int vfs_test_mount(const char *virtual_root, const char *real_root, int which, i
         .open_read = fake_open_read,
         .open_write = fake_open_write,
         .commit_write = fake_commit_write,
+        .abort_write = fake_abort_write,
         .remove = fake_remove,
         .make_directory = fake_make_directory,
         .rename = fake_rename,
