@@ -13,4 +13,4 @@ permissions:
 
 jobs:
   hygiene:
-    uses: mytop-project/oniidroid-platforms/.github/workflows/commit-hygiene.yml@0d931db42f484004b9ca7438500b725f60f2e3fc
+    uses: mytop-project/oniidroid-platforms/.github/workflows/commit-hygiene.yml@2f79446caab655a243998d02aca2b93822615c7d
