@@ -1,0 +1,65 @@
+name: Publish immutable Enginehost channel
+on:
+  workflow_call:
+    inputs:
+      tooling-sha:
+        type: string
+        required: true
+      artifact-name:
+        type: string
+        required: true
+      channel:
+        type: string
+        required: true
+      device-evidence:
+        type: string
+        required: false
+        default: ""
+    secrets:
+      PLATFORMS_DISPATCH_TOKEN:
+        required: false
+permissions:
+  contents: read
+jobs:
+  publish:
+    if: github.server_url == 'https://github.com' && github.ref == format('refs/heads/{0}', inputs.channel)
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: immutable-engine-channel-${{ github.ref }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - name: Verify immutable tooling input
+        env:
+          TOOLING_SHA: ${{ inputs.tooling-sha }}
+        run: |
+          [[ "$TOOLING_SHA" =~ ^[0-9a-f]{40}$ ]]
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: Enginehost-project/enginehost
+          ref: ${{ inputs.tooling-sha }}
+          path: tooling
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            app/src/main/assets/trust
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: release
+      - name: Verify signed source and publish without overwriting a tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel }}
+          DEVICE_EVIDENCE: ${{ inputs.device-evidence }}
+          RELEASE_DIR: release
+          TRUST_DIR: tooling/app/src/main/assets/trust
+        run: python3 tooling/scripts/publish-immutable-engine-channel.py
+      - name: Ask the catalog to reindex
+        env:
+          GH_TOKEN: ${{ secrets.PLATFORMS_DISPATCH_TOKEN }}
+        run: |
+          if [ -n "$GH_TOKEN" ]; then
+            gh api repos/mytop-project/oniidroid-platforms/dispatches -f event_type=plugin-published -f "client_payload[repo]=$GITHUB_REPOSITORY"
+          fi
