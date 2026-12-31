@@ -277,27 +277,22 @@ object EngineBundleInstaller {
                 if (file.isDirectory) file.setExecutable(true, true)
             }
             val destination = File(root, "${manifest.bundleId}--${archiveSha.take(16).lowercase()}")
-            require(staging.renameTo(destination)) { "Could not atomically install engine bundle" }
-            // Only after the new archive is fully installed, and only the
-            // same build it re-signs. A crash between the rename and this
-            // cleanup leaves the old copy beside the new one, which a launch
-            // treats as two builds of the same version; Remove clears it.
-            replaced.forEach { previous ->
-                previous.directory.walkBottomUp().forEach { it.setWritable(true, true) }
-                previous.directory.deleteRecursively()
-                BundleStamps(context).forget(previous.directory)
-            }
-            // Every payload byte was hashed against the signed manifest on its
-            // way in; from now on a launch checks that none of it has been
-            // touched since (see InstalledBundleVerifier). The stamps are only
-            // a record of that: without them the first launch hashes once more.
-            runCatching {
-                BundleStamps(context).write(destination, InstalledBundleVerifier.stampAll(destination, manifest.files))
-            }
-            return PluginRegistry.readRecord(destination).also { installed ->
-                PluginTrustStore(context).carryApproval(existing, installed)
-                EngineCores.reportChanged(context)
-            }
+            val installed = commitStaged(
+                root, staging, destination, replaced.map { it.directory },
+                activate = { directory ->
+                    // Every payload byte was hashed against the signed manifest on its
+                    // way in; from now on a launch checks that none of it has been
+                    // touched since (see InstalledBundleVerifier). The stamps are only
+                    // a record of that: without them the first launch hashes once more.
+                    runCatching {
+                        BundleStamps(context).write(directory, InstalledBundleVerifier.stampAll(directory, manifest.files))
+                    }
+                    PluginRegistry.readRecord(directory).also { PluginTrustStore(context).carryApproval(existing, it) }
+                },
+                forget = { BundleStamps(context).forget(it) },
+            )
+            EngineCores.reportChanged(context)
+            return installed
         } catch (error: Throwable) {
             forceDeleteRecursively(staging)
             throw error
@@ -315,6 +310,83 @@ object EngineBundleInstaller {
         require(carried.isEmpty() || carried.any { it in deviceAbis }) {
             "Bundle $bundleId ships native libraries for ${carried.joinToString()} only, " +
                 "and this device runs ${deviceAbis.joinToString()}"
+        }
+    }
+
+    /**
+     * Puts a verified [staging] directory in place as [destination] and makes it the installed build,
+     * as one transaction an interruption cannot leave half done.
+     *
+     * A journal in [root] records the step reached before anything moves. [activate] (stamps, the
+     * install record, carrying the person's approval) runs on the moved build; only once it has
+     * succeeded is the journal marked activated and the builds the new one [replaced] deleted. If
+     * activation fails, the new build is taken out again and the replaced ones stay: the last working
+     * core is never deleted for a build that did not become usable. Before this, the replaced build
+     * was deleted straight after the rename, ahead of the install record being read and the approval
+     * carried, and a crash between the rename and that deletion left both copies installed as two
+     * builds of one version. [recoverInterruptedInstallsIn] finishes or undoes a journal a killed
+     * process left behind.
+     */
+    internal fun <T> commitStaged(
+        root: File,
+        staging: File,
+        destination: File,
+        replaced: List<File>,
+        activate: (File) -> T,
+        forget: (File) -> Unit,
+    ): T {
+        val journal = InstallJournal.begin(root, destination, replaced)
+        if (!staging.renameTo(destination)) {
+            journal.finish()
+            throw IllegalStateException("Could not atomically install engine bundle")
+        }
+        val result = try {
+            activate(destination)
+        } catch (error: Throwable) {
+            forceDeleteRecursively(destination)
+            runCatching { forget(destination) }
+            journal.finish()
+            throw error
+        }
+        journal.markActivated()
+        replaced.forEach { previous ->
+            forceDeleteRecursively(previous)
+            forget(previous)
+        }
+        journal.finish()
+        return result
+    }
+
+    /**
+     * Completes or undoes installs a killed process left mid-transaction ([commitStaged]): an
+     * activated one deletes the builds it replaced, one that never activated takes its new build out
+     * and keeps the old. Same timing guarantee as [sweepOrphanedStaging], which calls it.
+     */
+    internal fun recoverInterruptedInstallsIn(root: File, forget: (File) -> Unit) {
+        root.listFiles().orEmpty().filter { it.isFile && it.name.startsWith(InstallJournal.PREFIX) }.forEach { file ->
+            runCatching {
+                // A state still being written when the process died: the journal beside it holds the one before.
+                if (file.name.endsWith(".tmp")) {
+                    file.delete()
+                    return@runCatching
+                }
+                val journal = InstallJournal.read(file)
+                if (journal == null) {
+                    file.delete()
+                    return@runCatching
+                }
+                val destination = File(root, journal.destination)
+                if (journal.activated && destination.isDirectory) {
+                    journal.replaced.map { File(root, it) }.filter { it.exists() }.forEach { previous ->
+                        forceDeleteRecursively(previous)
+                        forget(previous)
+                    }
+                } else if (destination.exists()) {
+                    forceDeleteRecursively(destination)
+                    forget(destination)
+                }
+                file.delete()
+            }
         }
     }
 
@@ -346,7 +418,12 @@ object EngineBundleInstaller {
      * guarantee, since the default process could be mid-install at that
      * exact moment.
      */
-    fun sweepOrphanedStaging(context: Context) = sweepOrphanedStagingIn(PluginRegistry.root(context))
+    fun sweepOrphanedStaging(context: Context) {
+        val root = PluginRegistry.root(context)
+        recoverInterruptedInstallsIn(root) { BundleStamps(context).forget(it) }
+        sweepOrphanedStagingIn(root)
+        PluginInstaller.sweepDownloads(context)
+    }
 
     /**
      * Split out from [sweepOrphanedStaging] so it can be exercised in a

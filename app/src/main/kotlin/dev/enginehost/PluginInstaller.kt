@@ -137,10 +137,27 @@ object PluginInstaller {
         context: Context,
         plugin: AvailablePlugin,
         onStatus: ((InstallStatus) -> Unit)? = null,
-    ): InstalledPlugin = EngineBundleInstaller.install(context, download(context, plugin, onStatus), plugin.manifest)
+    ): InstalledPlugin {
+        val archive = download(context, plugin, onStatus)
+        // Kept while the install may still be retried; once installed, the same archive would be
+        // refused as already installed, so it is only space (hundreds of MB per core build).
+        return EngineBundleInstaller.install(context, archive, plugin.manifest).also { archive.delete() }
+    }
+
+    /**
+     * Downloads a killed process left unfinished: a `.partial` file is only ever written by a
+     * download still running, and none is at the moment [EngineBundleInstaller.sweepOrphanedStaging]
+     * calls this, before this process has started any install. A `.partial` the download's own
+     * `finally` would delete outlived a process killed mid-transfer, for good.
+     */
+    fun sweepDownloads(context: Context) = sweepDownloadsIn(File(context.cacheDir, DOWNLOADS))
+
+    internal fun sweepDownloadsIn(directory: File) {
+        directory.listFiles().orEmpty().filter { it.isFile && it.name.endsWith(PARTIAL) }.forEach { it.delete() }
+    }
 
     private fun copyIn(activity: Activity, uri: Uri): File {
-        val directory = File(activity.cacheDir, "engine-bundle-downloads").apply { mkdirs() }
+        val directory = File(activity.cacheDir, DOWNLOADS).apply { mkdirs() }
         val archive = File(directory, "picked-${System.currentTimeMillis()}.enginehost.tar.xz")
         activity.contentResolver.openInputStream(uri).use { input ->
             requireNotNull(input) { "Could not read the selected file" }
@@ -154,11 +171,11 @@ object PluginInstaller {
         plugin: AvailablePlugin,
         onStatus: ((InstallStatus) -> Unit)? = null,
     ): File {
-        val directory = File(context.cacheDir, "engine-bundle-downloads").apply { mkdirs() }
+        val directory = File(context.cacheDir, DOWNLOADS).apply { mkdirs() }
         val cacheName = plugin.archiveSha256?.lowercase() ?: sha256(plugin.archiveUrl.toByteArray()).lowercase()
         val archive = File(directory, "$cacheName.enginehost.tar.xz")
         if (archive.isFile && (plugin.archiveSha256 == null || sha256(archive) == plugin.archiveSha256)) return archive
-        val temporary = File(directory, archive.name + ".partial")
+        val temporary = File(directory, archive.name + PARTIAL)
         try {
             downloadTo(context, plugin, temporary, onStatus)
             plugin.archiveSha256?.let { expected ->
@@ -231,5 +248,7 @@ object PluginInstaller {
     }
 
     private const val TAG = "enginehost-plugin-install"
+    private const val DOWNLOADS = "engine-bundle-downloads"
+    private const val PARTIAL = ".partial"
     private const val MAX_ARCHIVE_BYTES = 4L * 1024 * 1024 * 1024
 }

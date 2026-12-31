@@ -444,3 +444,16 @@ candidate by name and never a blank form.
 The HTML game above is the explicit-config case: Twine-shaped, with an
 `enginehost.json` that says `html`, which Play and the library scan both follow.
 
+## Core installs
+
+The same emulator run takes one of the cores it installed (the HTML core when
+there is one), makes two damaged copies of it with
+`tools/core-harness/corrupt_bundle.py` (the first half of the archive, as a
+download cut off; and the archive with its manifest changed by one byte its
+signature does not cover), and installs them and the original archive again
+through the debug installer, which runs the production installer. All three must
+be refused, the bundle registry must hold no unfinished install (`.staging-` or
+`.install-journal-`), and the games that follow run on the core installed before.
+Nothing is signed or published: the copies are made from the published core in
+the job.
+

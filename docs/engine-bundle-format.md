@@ -109,7 +109,15 @@ failures diagnosable; the aggregate binds the complete ordered payload.
 Enginehost verifies the manifest's signature (BundleVerifier) before extracting payload, enforces
 size and memory limits, extracts only into a private staging directory, checks
 every signed property, writes a host-owned installation record, makes the tree
-read-only, and atomically renames it into the installed-bundle registry. Every
+read-only, and atomically renames it into the installed-bundle registry. The
+rename and what follows it are one transaction (decided 2026-12-31): a journal in
+the registry records the step reached before anything moves; the new build's
+record is read and the person's approval carried before the build it replaces
+(the same build re-signed) is deleted, and if that activation fails the new
+build is taken out and the old one stays. At the next start, a journal a killed
+process left is finished (activated: the replaced build goes) or undone (not
+activated: the new build goes, the old stays), and a download cut off mid-transfer
+is deleted. A downloaded archive is deleted once it is installed. Every
 payload byte is hashed once, on the way in; the installer then records each
 file's inode, size and change time. Before loading dex or native libraries into
 the `:runtime` process (a separate process under the app's own UID, not an

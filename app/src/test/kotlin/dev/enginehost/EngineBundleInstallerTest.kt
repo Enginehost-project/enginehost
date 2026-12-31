@@ -1,5 +1,6 @@
 package dev.enginehost
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -80,5 +81,128 @@ class EngineBundleInstallerTest {
     @Test
     fun `a bundle with no native code is architecture-agnostic and installs anywhere`() {
         EngineBundleInstaller.requireRunnableAbis("dev.enginehost.html.v1", emptyList(), listOf("x86_64"))
+    }
+
+    // ---- Install as one transaction (synthetic build directories, no real core) ------------
+
+    private fun build(root: File, name: String, content: String = name): File =
+        File(root, name).apply { mkdirs(); File(this, "classes.dex").apply { writeText(content); setWritable(false, false) } }
+
+    private fun journals(root: File): List<String> =
+        root.listFiles().orEmpty().map { it.name }.filter { it.startsWith(InstallJournal.PREFIX) }
+
+    @Test
+    fun `an install puts the new build in place and only then deletes the build it replaces`() {
+        val root = tempRoot()
+        val old = build(root, "dev.enginehost.html.v1--aaaa")
+        val staging = build(root, STAGING_PREFIX + "1", "new")
+        val destination = File(root, "dev.enginehost.html.v1--bbbb")
+        val forgotten = mutableListOf<String>()
+        var oldPresentDuringActivation = false
+
+        val result = EngineBundleInstaller.commitStaged(root, staging, destination, listOf(old), activate = { dir ->
+            oldPresentDuringActivation = old.isDirectory
+            File(dir, "classes.dex").readText()
+        }, forget = { forgotten += it.name })
+
+        assertEquals("new", result)
+        assertTrue(oldPresentDuringActivation)
+        assertTrue(destination.isDirectory)
+        assertFalse(old.exists())
+        assertFalse(staging.exists())
+        assertEquals(listOf("dev.enginehost.html.v1--aaaa"), forgotten)
+        assertEquals(emptyList<String>(), journals(root))
+    }
+
+    @Test
+    fun `a failed activation takes the new build out and keeps the last working one`() {
+        val root = tempRoot()
+        val old = build(root, "dev.enginehost.html.v1--aaaa", "working")
+        val staging = build(root, STAGING_PREFIX + "1", "new")
+        val destination = File(root, "dev.enginehost.html.v1--bbbb")
+
+        val forgotten = mutableListOf<String>()
+        val error = assertThrows(IllegalStateException::class.java) {
+            EngineBundleInstaller.commitStaged<Unit>(root, staging, destination, listOf(old), activate = {
+                throw IllegalStateException("install record unreadable")
+            }, forget = { forgotten += it.name })
+        }
+
+        assertEquals("install record unreadable", error.message)
+        // Only the build taken out is forgotten; the working one keeps its record.
+        assertEquals(listOf("dev.enginehost.html.v1--bbbb"), forgotten)
+        assertFalse(destination.exists())
+        assertEquals("working", File(old, "classes.dex").readText())
+        assertEquals(emptyList<String>(), journals(root))
+    }
+
+    @Test
+    fun `a move that cannot happen changes nothing`() {
+        val root = tempRoot()
+        val old = build(root, "dev.enginehost.html.v1--aaaa")
+        assertThrows(IllegalStateException::class.java) {
+            EngineBundleInstaller.commitStaged(root, File(root, STAGING_PREFIX + "gone"), File(root, "x--bbbb"), listOf(old),
+                activate = { }, forget = { })
+        }
+        assertTrue(old.isDirectory)
+        assertEquals(emptyList<String>(), journals(root))
+    }
+
+    @Test
+    fun `an install killed before it activated is undone at the next start, keeping the old build`() {
+        val root = tempRoot()
+        val old = build(root, "dev.enginehost.html.v1--aaaa", "working")
+        val destination = build(root, "dev.enginehost.html.v1--bbbb", "half")
+        InstallJournal.begin(root, destination, listOf(old))
+        val forgotten = mutableListOf<String>()
+
+        EngineBundleInstaller.recoverInterruptedInstallsIn(root) { forgotten += it.name }
+
+        assertFalse(destination.exists())
+        assertEquals("working", File(old, "classes.dex").readText())
+        assertEquals(listOf("dev.enginehost.html.v1--bbbb"), forgotten)
+        assertEquals(emptyList<String>(), journals(root))
+    }
+
+    @Test
+    fun `an install killed after it activated is finished at the next start`() {
+        val root = tempRoot()
+        val old = build(root, "dev.enginehost.html.v1--aaaa")
+        val destination = build(root, "dev.enginehost.html.v1--bbbb", "new")
+        InstallJournal.begin(root, destination, listOf(old)).markActivated()
+
+        EngineBundleInstaller.recoverInterruptedInstallsIn(root) { }
+
+        assertFalse(old.exists())
+        assertEquals("new", File(destination, "classes.dex").readText())
+        assertEquals(emptyList<String>(), journals(root))
+    }
+
+    @Test
+    fun `a journal that names anything outside the bundle root, or a half-written one, deletes nothing`() {
+        val root = tempRoot()
+        val outside = build(root.parentFile, "outside-${root.name}")
+        val kept = build(root, "dev.enginehost.html.v1--aaaa")
+        File(root, InstallJournal.PREFIX + "bad").writeText("activated\ndev.enginehost.html.v1--aaaa\n../${outside.name}\n")
+        File(root, InstallJournal.PREFIX + "torn.tmp").writeText("activ")
+        File(root, InstallJournal.PREFIX + "junk").writeText("garbage\n")
+
+        EngineBundleInstaller.recoverInterruptedInstallsIn(root) { }
+
+        assertTrue(outside.isDirectory)
+        assertTrue(kept.isDirectory)
+        assertEquals(emptyList<String>(), journals(root))
+    }
+
+    @Test
+    fun `a download cut off by a killed process is swept, a finished one is not`() {
+        val dir = tempRoot()
+        val partial = File(dir, "abc.enginehost.tar.xz.partial").apply { writeText("half") }
+        val whole = File(dir, "def.enginehost.tar.xz").apply { writeText("whole") }
+
+        PluginInstaller.sweepDownloadsIn(dir)
+
+        assertFalse(partial.exists())
+        assertTrue(whole.isFile)
     }
 }

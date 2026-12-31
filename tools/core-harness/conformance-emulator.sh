@@ -55,6 +55,45 @@ for bundle in "$cores"/*.enginehost.tar.xz; do
     echo "Installed $name"
 done
 
+# Core install recovery (docs/conformance-test-games.md, "Core installs"): damaged copies of an
+# installed core and that same archive again go through the same installer and must all be refused,
+# leave no unfinished install behind, and leave the installed core running the games below.
+refused() {
+    local name=$1 file=$2 log=""
+    adb push "$file" "/data/local/tmp/$name" >/dev/null
+    adb shell chmod 644 "/data/local/tmp/$name"
+    adb logcat -c
+    adb shell am start -W -a dev.enginehost.debug.INSTALL_BUNDLE --es dev.enginehost.debug.ARCHIVE "/data/local/tmp/$name" >/dev/null
+    for _ in $(seq 1 60); do
+        log=$(adb logcat -d -s enginehost-debug-install:* 2>/dev/null || true)
+        if grep -q "Installed and approved" <<<"$log"; then
+            echo "::error title=Conformance::$name was installed; it must be refused"
+            return 1
+        fi
+        if grep -q " E enginehost-debug-install" <<<"$log"; then
+            echo "Refused $name: $(grep " E enginehost-debug-install" <<<"$log" | head -n 1 | sed 's/.*enginehost-debug-install: //')"
+            return 0
+        fi
+        sleep 2
+    done
+    echo "::error title=Conformance::No answer to installing $name"
+    return 1
+}
+sample=$(ls "$cores"/*html*.enginehost.tar.xz 2>/dev/null | head -n 1 || true)
+[ -n "$sample" ] || sample=$(ls "$cores"/*.enginehost.tar.xz | head -n 1)
+mkdir -p "$out/recovery"
+python3 "$here/corrupt_bundle.py" "$sample" "$out/recovery"
+recovery=0
+refused truncated.enginehost.tar.xz "$out/recovery/truncated.enginehost.tar.xz" || recovery=1
+refused tampered.enginehost.tar.xz "$out/recovery/tampered.enginehost.tar.xz" || recovery=1
+refused "again-$(basename "$sample")" "$sample" || recovery=1
+left=$(adb shell run-as dev.enginehost ls -a files/engine-bundles-v1 2>/dev/null | tr -d '\r' | grep -E '^\.(staging-|install-journal-)' || true)
+if [ -n "$left" ]; then
+    echo "::error title=Conformance::An unfinished install was left behind: $left"
+    recovery=1
+fi
+[ "$recovery" = 0 ] && echo "Core install recovery: every damaged or repeated install was refused and nothing was left behind"
+
 # The test games, where the harness's games file says.
 adb shell mkdir -p "$games_root"
 for family in html love2d nscripter; do
@@ -102,4 +141,5 @@ for game in "$out"/*/; do
         [ -f "$game/$shot.png" ] && { echo "--- $shot:"; python3 "$here/screen_text.py" "$game/$shot.png" 32; } || true
     done
 done
+[ "$recovery" = 0 ] || status=1
 exit $status
