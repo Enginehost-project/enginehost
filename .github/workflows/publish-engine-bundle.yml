@@ -25,7 +25,7 @@ name: Publish engine bundle
 # It publishes the channel release (a rolling pointer for unstable and
 # testing; for stable a kept release whose tag moves to each promoted build's
 # commit), the build's permanent history release, and
-# asks droidtop-platforms to reindex. No signing key reaches it: the bundle
+# asks oniidroid-platforms to reindex. No signing key reaches it: the bundle
 # arrives already signed. The release logic is scripts/publish-engine-release.sh
 # at the pinned commit.
 on:
@@ -52,7 +52,7 @@ on:
     secrets:
       PLATFORMS_DISPATCH_TOKEN:
         description: >-
-          A token that may dispatch events to mytop-project/droidtop-platforms. Without
+          A token that may dispatch events to mytop-project/oniidroid-platforms. Without
           it the reindex is skipped and the plugins index picks the release up on
           its schedule.
         required: false
@@ -99,13 +99,13 @@ jobs:
           REQUESTED_TAG: ${{ inputs.tag }}
           RELEASE_DIR: release
         run: bash enginehost-tooling/scripts/publish-engine-release.sh
-      - name: Ask droidtop-platforms to reindex
+      - name: Ask oniidroid-platforms to reindex
         env:
-          # Enginehost reads droidtop-platforms' plugins/index.json before it
+          # Enginehost reads oniidroid-platforms' plugins/index.json before it
           # asks GitHub's API anything, so a release is only offered once that
           # index knows about it. A cross-repository dispatch needs a token of
           # its own; this job's GITHUB_TOKEN cannot reach another repository.
-          # See droidtop-platforms plugins/README.md.
+          # See oniidroid-platforms plugins/README.md.
           GH_TOKEN: ${{ secrets.PLATFORMS_DISPATCH_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: |
@@ -114,6 +114,6 @@ jobs:
             echo "No PLATFORMS_DISPATCH_TOKEN; the plugins index picks this release up on its schedule."
             exit 0
           fi
-          gh api repos/mytop-project/droidtop-platforms/dispatches \
+          gh api repos/mytop-project/oniidroid-platforms/dispatches \
             -f event_type=plugin-published \
             -f "client_payload[repo]=$GH_REPO"

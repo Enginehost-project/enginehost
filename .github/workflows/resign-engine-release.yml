@@ -97,7 +97,7 @@ on:
         description: The private key of the repository's signing certificate.
         required: true
       PLATFORMS_DISPATCH_TOKEN:
-        description: Lets the publish job ask droidtop-platforms to reindex; without it the index picks the release up on its schedule.
+        description: Lets the publish job ask oniidroid-platforms to reindex; without it the index picks the release up on its schedule.
         required: false
 
 permissions:
@@ -251,7 +251,7 @@ jobs:
           gh release create "$tag" release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "$title ($suffix)" --notes "$notes" --draft
           gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
-      - name: Ask droidtop-platforms to reindex
+      - name: Ask oniidroid-platforms to reindex
         env:
           GH_TOKEN: ${{ secrets.PLATFORMS_DISPATCH_TOKEN }}
         run: |
@@ -260,7 +260,7 @@ jobs:
             echo "No PLATFORMS_DISPATCH_TOKEN; the plugins index picks this release up on its schedule."
             exit 0
           fi
-          gh api repos/mytop-project/droidtop-platforms/dispatches \
+          gh api repos/mytop-project/oniidroid-platforms/dispatches \
             -f event_type=plugin-published -f "client_payload[repo]=$GITHUB_REPOSITORY"
 
   rekey:
@@ -434,7 +434,7 @@ jobs:
             ! test -e "check/$tag/enginehost-public-key.json"
             echo "$tag: replaced and verified to the new root"
           done
-      - name: Ask droidtop-platforms to reindex
+      - name: Ask oniidroid-platforms to reindex
         env:
           GH_TOKEN: ${{ secrets.PLATFORMS_DISPATCH_TOKEN }}
         run: |
@@ -443,5 +443,5 @@ jobs:
             echo "No PLATFORMS_DISPATCH_TOKEN; the plugins index picks the releases up on its schedule."
             exit 0
           fi
-          gh api repos/mytop-project/droidtop-platforms/dispatches \
+          gh api repos/mytop-project/oniidroid-platforms/dispatches \
             -f event_type=plugin-published -f "client_payload[repo]=$GITHUB_REPOSITORY"
